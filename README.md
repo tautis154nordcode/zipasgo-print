@@ -1,3 +1,20 @@
+# ZipasGo Print
+
+ZipasGo Print prints ZipasGo shipping labels from [admin.zipasgo.com](https://admin.zipasgo.com) and [my.zipasgo.com](https://my.zipasgo.com) straight to the chosen printer, without a print dialog. Install it once on the computer that has the printer.
+
+Download the installer for your computer from the [latest release](https://github.com/tautis154nordcode/zipasgo-print/releases/latest): `x64-setup.exe` for Windows, `.dmg` for macOS.
+
+ZipasGo Print is a modified copy of [PrintBridge](https://github.com/vergil-lai/print-bridge) by vergil-lai, licensed under the Apache License 2.0 (see [LICENSE](LICENSE)). Changes from PrintBridge:
+
+- The app is in English only.
+- The ZipasGo websites are allowed to print out of the box.
+- The app name, identifier and update channel are ZipasGo Print's own.
+- The release workflow builds the Windows and macOS installers only.
+
+The original PrintBridge documentation follows.
+
+---
+
 <p align="center">
   <img src="apps/desktop/src-tauri/icons/icon.png" alt="PrintBridge 图标" width="96">
 </p>

@@ -49,7 +49,7 @@ const config: AgentConfig = {
     max_copies: 10,
     download_timeout_seconds: 30,
   },
-  app: { autostart: false, language: 'zh-CN' },
+  app: { autostart: false, language: 'en' },
   remote: {
     enabled: false,
     endpoint_url: null,
@@ -86,7 +86,7 @@ function mountApp() {
 describe('App status Doctor integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setI18nLocale('zh-CN');
+    setI18nLocale('en');
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: vi.fn(() => ({
@@ -115,12 +115,12 @@ describe('App status Doctor integration', () => {
 
     wrapper.getComponent(StatusDoctorSheetStub).vm.$emit('status-change', false);
     await nextTick();
-    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('已就绪');
+    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('Ready');
     expect(wrapper.getComponent(BadgeStub).props('variant')).toBe('success');
 
     wrapper.getComponent(StatusDoctorSheetStub).vm.$emit('status-change', true);
     await nextTick();
-    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('需处理');
+    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('Needs attention');
     expect(wrapper.getComponent(BadgeStub).props('variant')).toBe('destructive');
   });
 
@@ -133,6 +133,6 @@ describe('App status Doctor integration', () => {
     sheet.vm.$emit('status-change', false);
     await nextTick();
 
-    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('需处理');
+    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('Needs attention');
   });
 });

@@ -61,7 +61,7 @@ pub fn setup_tray(app: &mut App, language: UiLanguage) -> tauri::Result<()> {
 
     let tray = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("PrintBridge")
+        .tooltip("ZipasGo Print")
         .icon(Image::from_bytes(TRAY_ICON_BYTES)?);
 
     tray.show_menu_on_left_click(true)

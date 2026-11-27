@@ -5,7 +5,7 @@ import { stdin as input, stdout as output } from 'node:process';
 
 const REPO = 'vergil-lai/print-bridge';
 const WORKFLOW = 'release.yml';
-const TAG_PREFIX = 'printbridge-v';
+const TAG_PREFIX = 'zipasgo-print-v';
 
 const args = process.argv.slice(2);
 let dryRun = false;
@@ -180,7 +180,7 @@ This script validates that apps/desktop/package.json,
 apps/desktop/src-tauri/tauri.conf.json, and apps/desktop/src-tauri/Cargo.toml
 use the same version, then pushes the current commit to
 origin/release. The existing GitHub Actions workflow creates the release tag
-with the printbridge-vX.Y.Z format.
+with the zipasgo-print-vX.Y.Z format.
 
 Options:
   --dry-run             Print the release command without pushing

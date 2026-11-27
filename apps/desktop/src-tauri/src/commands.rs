@@ -228,13 +228,13 @@ fn apply_autostart(app: &tauri::AppHandle, enabled: bool) -> Result<(), String> 
 fn check_service_port_available_for_host(host: &str, port: u16) -> Result<(), String> {
     if !(MIN_SERVICE_PORT..=MAX_SERVICE_PORT).contains(&port) {
         return Err(format!(
-            "本地端口必须在 {MIN_SERVICE_PORT} 到 {MAX_SERVICE_PORT} 之间"
+            "Local port must be between {MIN_SERVICE_PORT} and {MAX_SERVICE_PORT}"
         ));
     }
 
     TcpListener::bind((host, port))
         .map(drop)
-        .map_err(|_| format!("本地端口 {port} 已被占用，请换一个端口"))
+        .map_err(|_| format!("Local port {port} is already in use, choose another port"))
 }
 
 /// 返回最近任务日志给 Tauri 前端。
@@ -488,7 +488,10 @@ mod tests {
 
         let error = check_service_port_available_for_host("127.0.0.1", port).unwrap_err();
 
-        assert_eq!(error, format!("本地端口 {port} 已被占用，请换一个端口"));
+        assert_eq!(
+            error,
+            format!("Local port {port} is already in use, choose another port")
+        );
     }
 
     #[test]
@@ -498,7 +501,7 @@ mod tests {
 
         assert_eq!(
             error,
-            format!("本地端口必须在 {MIN_SERVICE_PORT} 到 {MAX_SERVICE_PORT} 之间")
+            format!("Local port must be between {MIN_SERVICE_PORT} and {MAX_SERVICE_PORT}")
         );
     }
 

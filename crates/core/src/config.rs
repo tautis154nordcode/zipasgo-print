@@ -9,7 +9,7 @@ use std::{
 };
 
 /// 系统配置目录中使用的应用目录名。
-pub const APP_CONFIG_DIR_NAME: &str = "com.vergil.printbridge";
+pub const APP_CONFIG_DIR_NAME: &str = "com.zipasgo.print";
 /// Agent 配置文件名。
 pub const CONFIG_FILE_NAME: &str = "config.json";
 /// 本地任务历史数据库文件名。
@@ -32,13 +32,21 @@ pub const MIN_REMOTE_POLL_INTERVAL_SECONDS: u64 = 3;
 /// 远程状态回报允许的最小重试次数。
 pub const MIN_REMOTE_MAX_REPORT_RETRIES: u32 = 1;
 
+/// ZipasGo websites allowed to print without any setup on the user's computer.
+const ZIPASGO_ORIGINS: [&str; 4] = [
+    "https://admin.zipasgo.com",
+    "https://my.zipasgo.com",
+    "https://dev-zipasgo-admin.nordcode.io",
+    "https://dev-zipasgo-client.nordcode.io",
+];
+
 /// 返回默认 IP 白名单，保留本机回环地址。
 fn default_allowed_ips() -> Vec<String> {
     vec![REQUIRED_LOOPBACK_IP.to_string()]
 }
 
 fn default_ui_language() -> UiLanguage {
-    UiLanguage::ZhCn
+    UiLanguage::En
 }
 
 /// 返回 CLI 使用的配置文件路径。
@@ -195,7 +203,10 @@ impl Default for AgentConfig {
                 port: DEFAULT_PORT,
             },
             security: SecurityConfig {
-                allowed_origins: Vec::new(),
+                allowed_origins: ZIPASGO_ORIGINS
+                    .iter()
+                    .map(|origin| origin.to_string())
+                    .collect(),
                 allowed_ips: default_allowed_ips(),
             },
             printing: PrintingConfig {
@@ -211,7 +222,7 @@ impl Default for AgentConfig {
             },
             app: AppConfig {
                 autostart: false,
-                language: UiLanguage::ZhCn,
+                language: UiLanguage::En,
             },
             remote: RemoteConfig::default(),
         }

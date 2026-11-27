@@ -134,13 +134,15 @@ impl AgentState {
         if config.remote.poll_interval_seconds < MIN_REMOTE_POLL_INTERVAL_SECONDS {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("轮询时间必须大于等于 {MIN_REMOTE_POLL_INTERVAL_SECONDS} 秒"),
+                format!(
+                    "Poll interval must be at least {MIN_REMOTE_POLL_INTERVAL_SECONDS} seconds"
+                ),
             ));
         }
         if config.remote.max_report_retries < MIN_REMOTE_MAX_REPORT_RETRIES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("上报重试次数必须大于等于 {MIN_REMOTE_MAX_REPORT_RETRIES}"),
+                format!("Report retries must be at least {MIN_REMOTE_MAX_REPORT_RETRIES}"),
             ));
         }
 

@@ -155,11 +155,11 @@ pub struct ImportPreviewItem {
 /// 配置导入导出过程中的错误。
 #[derive(Debug, Error)]
 pub enum ConfigTransferError {
-    #[error("不是有效的 PrintBridge 配置文件")]
+    #[error("Not a valid ZipasGo Print configuration file")]
     InvalidFile,
-    #[error("密码错误或文件损坏")]
+    #[error("Wrong password or damaged file")]
     InvalidPasswordOrPayload,
-    #[error("配置导出失败")]
+    #[error("Configuration export failed")]
     Serialize,
     #[error("{0}")]
     InvalidField(String),
@@ -372,7 +372,7 @@ pub fn merge_payload(
         if let Some(port) = service.port {
             if port == 0 {
                 return Err(ConfigTransferError::InvalidField(
-                    "本地端口必须大于 0".to_string(),
+                    "Local port must be greater than 0".to_string(),
                 ));
             }
             next.service.port = port;
@@ -383,7 +383,7 @@ pub fn merge_payload(
         if let Some(allowed_origins) = &security.allowed_origins {
             for origin in allowed_origins {
                 print_bridge_core::protocol::validate_origin(origin).map_err(|_| {
-                    ConfigTransferError::InvalidField(format!("Origin 无效: {origin}"))
+                    ConfigTransferError::InvalidField(format!("Invalid origin: {origin}"))
                 })?;
             }
             next.security.allowed_origins = allowed_origins.clone();
@@ -418,7 +418,7 @@ pub fn merge_payload(
         if let Some(seconds) = remote.poll_interval_seconds {
             if seconds < MIN_REMOTE_POLL_INTERVAL_SECONDS {
                 return Err(ConfigTransferError::InvalidField(format!(
-                    "轮询时间必须大于等于 {MIN_REMOTE_POLL_INTERVAL_SECONDS} 秒"
+                    "Poll interval must be at least {MIN_REMOTE_POLL_INTERVAL_SECONDS} seconds"
                 )));
             }
             next.remote.poll_interval_seconds = seconds;
@@ -427,7 +427,7 @@ pub fn merge_payload(
         if let Some(retries) = remote.max_report_retries {
             if retries == 0 {
                 return Err(ConfigTransferError::InvalidField(
-                    "上报重试次数必须大于等于 1".to_string(),
+                    "Report retries must be at least 1".to_string(),
                 ));
             }
             next.remote.max_report_retries = retries;
@@ -453,7 +453,7 @@ pub fn preview_payload(
     {
         items.push(preview_item(
             "service.port",
-            "本地端口",
+            "Local port",
             current.service.port.to_string(),
             next.service.port.to_string(),
         ));
@@ -467,9 +467,9 @@ pub fn preview_payload(
     {
         items.push(preview_item(
             "security.allowed_origins",
-            "网站白名单",
-            format!("{} 项", current.security.allowed_origins.len()),
-            format!("{} 项", next.security.allowed_origins.len()),
+            "Website whitelist",
+            format!("{} items", current.security.allowed_origins.len()),
+            format!("{} items", next.security.allowed_origins.len()),
         ));
     }
 
@@ -481,9 +481,9 @@ pub fn preview_payload(
     {
         items.push(preview_item(
             "security.allowed_ips",
-            "IP 白名单",
-            format!("{} 项", current.security.allowed_ips.len()),
-            format!("{} 项", next.security.allowed_ips.len()),
+            "IP whitelist",
+            format!("{} items", current.security.allowed_ips.len()),
+            format!("{} items", next.security.allowed_ips.len()),
         ));
     }
 
@@ -491,7 +491,7 @@ pub fn preview_payload(
         if remote.enabled.is_some() {
             items.push(preview_item(
                 "remote.enabled",
-                "远程任务开关",
+                "Remote tasks",
                 display_bool(current.remote.enabled),
                 display_bool(next.remote.enabled),
             ));
@@ -500,7 +500,7 @@ pub fn preview_payload(
         if remote.endpoint_url.is_some() {
             items.push(preview_item(
                 "remote.endpoint_url",
-                "远程任务 URL",
+                "Remote task URL",
                 display_optional_string(current.remote.endpoint_url.as_deref()),
                 display_optional_string(next.remote.endpoint_url.as_deref()),
             ));
@@ -509,7 +509,7 @@ pub fn preview_payload(
         if remote.bearer_token.is_some() {
             items.push(preview_item(
                 "remote.bearer_token",
-                "远程任务 Authorization Token",
+                "Remote task authorization token",
                 display_token_current(current.remote.bearer_token.as_deref()),
                 display_token_next(remote.bearer_token.as_ref()),
             ));
@@ -518,7 +518,7 @@ pub fn preview_payload(
         if remote.poll_interval_seconds.is_some() {
             items.push(preview_item(
                 "remote.poll_interval_seconds",
-                "轮询时间",
+                "Poll interval",
                 display_seconds(current.remote.poll_interval_seconds),
                 display_seconds(next.remote.poll_interval_seconds),
             ));
@@ -527,7 +527,7 @@ pub fn preview_payload(
         if remote.max_report_retries.is_some() {
             items.push(preview_item(
                 "remote.max_report_retries",
-                "上报重试次数",
+                "Report retries",
                 current.remote.max_report_retries.to_string(),
                 next.remote.max_report_retries.to_string(),
             ));
@@ -545,12 +545,12 @@ fn normalize_endpoint_url(value: Option<&str>) -> Result<Option<String>, ConfigT
         return Ok(None);
     };
     let url = Url::parse(value)
-        .map_err(|_| ConfigTransferError::InvalidField("远程任务 URL 无效".to_string()))?;
+        .map_err(|_| ConfigTransferError::InvalidField("Invalid remote task URL".to_string()))?;
 
     match url.scheme() {
         "http" | "https" => Ok(Some(value.to_string())),
         _ => Err(ConfigTransferError::InvalidField(
-            "远程任务 URL 只支持 http 或 https".to_string(),
+            "Remote task URL must use http or https".to_string(),
         )),
     }
 }
@@ -571,21 +571,21 @@ fn preview_item(
 
 fn display_bool(value: bool) -> String {
     if value {
-        "开启".to_string()
+        "On".to_string()
     } else {
-        "关闭".to_string()
+        "Off".to_string()
     }
 }
 
 fn display_optional_string(value: Option<&str>) -> String {
-    value.unwrap_or("未设置").to_string()
+    value.unwrap_or("Not set").to_string()
 }
 
 fn display_token_current(value: Option<&str>) -> String {
     if value.is_some_and(|token| !token.trim().is_empty()) {
-        "已设置".to_string()
+        "Set".to_string()
     } else {
-        "未设置".to_string()
+        "Not set".to_string()
     }
 }
 
@@ -594,14 +594,14 @@ fn display_token_next(value: Option<&Option<String>>) -> String {
         .and_then(|token| token.as_deref())
         .is_some_and(|token| !token.trim().is_empty())
     {
-        "将覆盖".to_string()
+        "Will be replaced".to_string()
     } else {
-        "保留当前".to_string()
+        "Keep current".to_string()
     }
 }
 
 fn display_seconds(value: u64) -> String {
-    format!("{value} 秒")
+    format!("{value} s")
 }
 
 fn derive_key(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], ConfigTransferError> {
@@ -968,7 +968,7 @@ mod tests {
             .iter()
             .find(|item| item.key == "remote.bearer_token")
             .unwrap();
-        assert_eq!(token.current, "已设置");
-        assert_eq!(token.next, "将覆盖");
+        assert_eq!(token.current, "Set");
+        assert_eq!(token.next, "Will be replaced");
     }
 }

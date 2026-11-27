@@ -42,7 +42,7 @@ test('dry run prints app release command without pushing', () => {
 
   assert.equal(result.status, 0);
   assert.match(result.stdout, new RegExp(`Current app version: ${escapeRegExp(packageVersion)}`));
-  assert.match(result.stdout, new RegExp(`Release tag: printbridge-v${escapeRegExp(packageVersion)}`));
+  assert.match(result.stdout, new RegExp(`Release tag: zipasgo-print-v${escapeRegExp(packageVersion)}`));
   assert.match(result.stdout, /Command: git push origin HEAD:release/);
   assert.match(result.stdout, /headless \.deb and \.rpm/);
   assert.match(result.stdout, /Dry run only/);

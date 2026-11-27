@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PrintBridge",
+  "productName": "ZipasGo Print",
   "mainBinaryName": "print-bridge",
   "version": "0.2.7",
-  "identifier": "com.vergil.printbridge",
+  "identifier": "com.zipasgo.print",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "PrintBridge",
+        "title": "ZipasGo Print",
         "width": 960,
         "height": 680,
         "maxWidth": 960,
@@ -30,7 +30,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "linux": {
       "rpm": {
         "provides": ["print-bridge"],
@@ -49,7 +52,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUzREM0MzUxOTIxM0UxNTIKUldSUzRST1NVVVBjVXhZWnd4NzZwNmpSV3hyNVFPYllWQnE0UVBZSjEwUmFzSzFwUkVuWXlKb1gK",
       "endpoints": [
-        "https://github.com/vergil-lai/print-bridge/releases/latest/download/latest.json"
+        "https://github.com/tautis154nordcode/zipasgo-print/releases/latest/download/latest.json"
       ]
     }
   }

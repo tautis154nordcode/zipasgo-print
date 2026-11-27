@@ -1,6 +1,6 @@
 import { createI18n } from 'vue-i18n';
 
-export const DEFAULT_UI_LANGUAGE = 'zh-CN';
+export const DEFAULT_UI_LANGUAGE = 'en';
 
 export const messages = {
   'zh-CN': {

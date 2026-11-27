@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
-  Download,
   CircleHelp,
   ExternalLink,
   FileDown,
@@ -11,7 +10,6 @@ import {
   Moon,
   Printer,
   RefreshCw,
-  RotateCw,
   Save,
   Shuffle,
   Sun,
@@ -53,16 +51,7 @@ import type {
   TaskHistorySource,
   TaskHistoryStatus,
 } from '@/types';
-import {
-  checkForAppUpdate,
-  downloadAndInstallAppUpdate,
-  relaunchApp,
-  toUpdateInfo,
-  type UpdateInfo,
-  type UpdateProgress,
-  type UpdateStatus,
-} from '@/updater';
-import type { Update } from '@tauri-apps/plugin-updater';
+import { relaunchApp } from '@/updater';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -109,8 +98,8 @@ const DEFAULT_REMOTE_CONFIG: AgentConfig['remote'] = {
   history_retention_days: 3,
 };
 
-const GITHUB_REPOSITORY_URL = 'https://github.com/vergil-lai/print-bridge';
-const GITHUB_RELEASES_URL = 'https://github.com/vergil-lai/print-bridge/releases';
+const GITHUB_REPOSITORY_URL = 'https://github.com/tautis154nordcode/zipasgo-print';
+const GITHUB_RELEASES_URL = 'https://github.com/tautis154nordcode/zipasgo-print/releases';
 const MIN_SERVICE_PORT = 10000;
 const MAX_SERVICE_PORT = 65535;
 const MIN_REMOTE_POLL_INTERVAL_SECONDS = 3;
@@ -167,14 +156,7 @@ const cliIntegrationStatus = ref<CliIntegrationStatus | null>(null);
 const changingCliIntegration = ref(false);
 const activePort = ref<number | null>(null);
 const appVersion = ref('-');
-const updateStatus = ref<UpdateStatus>('idle');
 const updateMessage = ref('');
-const availableUpdate = shallowRef<Update | null>(null);
-const updateInfo = ref<UpdateInfo | null>(null);
-const updateProgress = ref<UpdateProgress>({
-  downloadedBytes: 0,
-  contentLength: null,
-});
 let colorSchemeQuery: MediaQueryList | null = null;
 let taskHistoryRequestId = 0;
 let taskEventsRequestId = 0;
@@ -212,35 +194,6 @@ const statusVariant = computed(() => {
 const showsSaveButton = computed(
   () => activeTab.value === 'settings' || activeTab.value === 'remote',
 );
-/** 更新器当前是否正在检查新版本。 */
-const checkingUpdate = computed(() => updateStatus.value === 'checking');
-/** 当前是否正在下载或安装更新。 */
-const installingUpdate = computed(() => updateStatus.value === 'downloading');
-/** 更新安装下载进度百分比。 */
-const updateProgressPercent = computed(() => {
-  const contentLength = updateProgress.value.contentLength;
-  if (!contentLength) return 0;
-
-  return Math.min(100, Math.round((updateProgress.value.downloadedBytes / contentLength) * 100));
-});
-/** 更新安装时显示的下载进度文本。 */
-const updateProgressText = computed(() => {
-  const { downloadedBytes, contentLength } = updateProgress.value;
-  if (!contentLength) return formatBytes(downloadedBytes);
-
-  return `${formatBytes(downloadedBytes)} / ${formatBytes(contentLength)}`;
-});
-/** 更新面板中显示的当前版本。 */
-const currentAppVersion = computed(() => updateInfo.value?.currentVersion ?? appVersion.value);
-/** 更新面板中显示的可用版本。 */
-const availableUpdateVersion = computed(() => updateInfo.value?.version ?? '-');
-/** 根据当前更新状态生成主按钮文案。 */
-const updateButtonLabel = computed(() => {
-  if (installingUpdate.value) return t('updating');
-  if (updateInfo.value?.version) return `${t('updateToVersion')} v${updateInfo.value.version}`;
-
-  return t('downloadAndInstall');
-});
 /** 当前配置是否足够提交测试打印。 */
 const canTestPrint = computed(
   () =>
@@ -280,7 +233,7 @@ const selectedTask = computed(
 );
 
 /** 当前设置的 UI 语言。 */
-const currentLanguage = computed(() => config.value?.app.language ?? DEFAULT_APP_CONFIG.language);
+const currentLanguage = computed<UiLanguage>(() => DEFAULT_UI_LANGUAGE);
 
 watch(currentLanguage, (language) => setI18nLocale(language), { immediate: true });
 
@@ -356,12 +309,6 @@ function setThemeMode(value: string): void {
   applyTheme(nextMode);
 }
 
-/** 更新 UI 语言，随保存配置持久化。 */
-function setLanguage(value: string): void {
-  if (!config.value) return;
-  config.value.app.language = isUiLanguage(value) ? value : DEFAULT_APP_CONFIG.language;
-}
-
 /** 生成单个主题选项按钮的样式类。 */
 function segmentedOptionClass(isActive: boolean): string {
   return [
@@ -375,10 +322,6 @@ function segmentedOptionClass(isActive: boolean): string {
 
 function themeOptionClass(mode: ThemeMode): string {
   return segmentedOptionClass(themeMode.value === mode);
-}
-
-function languageOptionClass(language: UiLanguage): string {
-  return segmentedOptionClass(currentLanguage.value === language);
 }
 
 /** 系统配色变化时重新应用系统主题。 */
@@ -1029,15 +972,6 @@ function taskSourceLabel(source: TaskHistorySource): string {
   return labels[currentLanguage.value][source];
 }
 
-/** 格式化字节数用于更新下载进度展示。 */
-function formatBytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  const kib = value / 1024;
-  if (kib < 1024) return `${kib.toFixed(1)} KB`;
-
-  return `${(kib / 1024).toFixed(1)} MB`;
-}
-
 /** 格式化毫米尺寸，设置页用整数毫米展示。 */
 function formatMillimeters(value: number): string {
   return Math.round(value).toString();
@@ -1053,74 +987,11 @@ function formatPaperLabel(paper: PaperInfo): string {
   return `${paper.name} · ${sizeLabel}`;
 }
 
-/** 检查是否有可用的桌面应用更新。 */
-async function checkForUpdate(): Promise<void> {
-  updateStatus.value = 'checking';
-  updateMessage.value = '';
-  availableUpdate.value = null;
-  updateInfo.value = null;
-  updateProgress.value = {
-    downloadedBytes: 0,
-    contentLength: null,
-  };
-
-  try {
-    const update = await checkForAppUpdate();
-    if (!update) {
-      updateStatus.value = 'not-available';
-      updateMessage.value = t('latestVersion');
-      return;
-    }
-
-    availableUpdate.value = update;
-    updateInfo.value = toUpdateInfo(update);
-    updateStatus.value = 'available';
-    updateMessage.value = `${t('updateAvailablePrefix')}${update.version}`;
-  } catch (error) {
-    updateStatus.value = 'error';
-    updateMessage.value = error instanceof Error ? error.message : t('checkUpdateFailed');
-  }
-}
-
-/** 下载并安装当前可用的更新。 */
-async function installAvailableUpdate(): Promise<void> {
-  if (!availableUpdate.value) return;
-
-  updateStatus.value = 'downloading';
-  updateMessage.value = t('downloadingInstallingUpdate');
-  updateProgress.value = {
-    downloadedBytes: 0,
-    contentLength: null,
-  };
-
-  try {
-    updateProgress.value = await downloadAndInstallAppUpdate(availableUpdate.value, (progress) => {
-      updateProgress.value = progress;
-    });
-    updateStatus.value = 'installed';
-    updateMessage.value = t('updateInstalled');
-  } catch (error) {
-    updateStatus.value = 'error';
-    updateMessage.value = error instanceof Error ? error.message : t('installUpdateFailed');
-  }
-}
-
-/** 更新安装完成后重启应用。 */
-async function restartAfterUpdate(): Promise<void> {
-  try {
-    await relaunchApp();
-  } catch (error) {
-    updateStatus.value = 'error';
-    updateMessage.value = error instanceof Error ? error.message : t('restartAppFailed');
-  }
-}
-
 /** 用默认浏览器打开项目仓库。 */
 async function openGitHubRepository(): Promise<void> {
   try {
     await openUrl(GITHUB_REPOSITORY_URL);
   } catch (error) {
-    updateStatus.value = 'error';
     updateMessage.value = error instanceof Error ? error.message : t('openGithubFailed');
   }
 }
@@ -1130,7 +1001,6 @@ async function openReleaseNotes(): Promise<void> {
   try {
     await openUrl(GITHUB_RELEASES_URL);
   } catch (error) {
-    updateStatus.value = 'error';
     updateMessage.value = error instanceof Error ? error.message : t('openReleaseNotesFailed');
   }
 }
@@ -1181,7 +1051,7 @@ onBeforeUnmount(() => {
         class="flex flex-col gap-3 border-b bg-background/80 pb-4 md:flex-row md:items-center md:justify-between"
       >
         <div data-tour="app-status">
-          <h1 class="text-xl font-semibold tracking-normal">PrintBridge</h1>
+          <h1 class="text-xl font-semibold tracking-normal">ZipasGo Print</h1>
           <p class="text-sm text-muted-foreground">{{ t('localPort') }} {{ servicePort || '-' }}</p>
         </div>
         <div data-tour="config-transfer" class="flex flex-wrap items-center gap-2">
@@ -1444,31 +1314,6 @@ onBeforeUnmount(() => {
                       </button>
                     </div>
                   </div>
-                  <div class="grid gap-2">
-                    <Label>{{ t('language') }}</Label>
-                    <div
-                      class="grid w-full grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1"
-                      role="group"
-                      :aria-label="t('language')"
-                    >
-                      <button
-                        type="button"
-                        :class="languageOptionClass('zh-CN')"
-                        :aria-pressed="currentLanguage === 'zh-CN'"
-                        @click="setLanguage('zh-CN')"
-                      >
-                        <span>{{ t('chinese') }}</span>
-                      </button>
-                      <button
-                        type="button"
-                        :class="languageOptionClass('en')"
-                        :aria-pressed="currentLanguage === 'en'"
-                        @click="setLanguage('en')"
-                      >
-                        <span>{{ t('english') }}</span>
-                      </button>
-                    </div>
-                  </div>
                 </div>
 
                 <CliIntegrationRow
@@ -1675,8 +1520,8 @@ onBeforeUnmount(() => {
                     <img :src="appIcon" alt="" class="mt-1 size-10 rounded-md" />
                     <div class="min-w-0">
                       <div class="flex flex-wrap items-center gap-2">
-                        <h3 class="text-xl font-semibold tracking-normal">PrintBridge</h3>
-                        <Badge variant="outline">{{ t('version') }} v{{ currentAppVersion }}</Badge>
+                        <h3 class="text-xl font-semibold tracking-normal">ZipasGo Print</h3>
+                        <Badge variant="outline">{{ t('version') }} v{{ appVersion }}</Badge>
                       </div>
                       <p class="mt-2 text-sm text-muted-foreground">{{ t('aboutDescription') }}</p>
                     </div>
@@ -1695,70 +1540,16 @@ onBeforeUnmount(() => {
                       <ExternalLink class="size-4" />
                       {{ t('releaseNotes') }}
                     </Button>
-                    <Button
-                      variant="outline"
-                      :disabled="checkingUpdate || installingUpdate"
-                      @click="checkForUpdate"
-                    >
-                      <RefreshCw class="size-4" :class="{ 'animate-spin': checkingUpdate }" />
-                      {{ checkingUpdate ? t('checking') : t('checkUpdates') }}
-                    </Button>
-                    <Button
-                      v-if="availableUpdate && updateStatus !== 'installed'"
-                      :disabled="installingUpdate"
-                      @click="installAvailableUpdate"
-                    >
-                      <Download class="size-4" />
-                      {{ updateButtonLabel }}
-                    </Button>
-                    <Button
-                      v-if="updateStatus === 'installed'"
-                      variant="outline"
-                      @click="restartAfterUpdate"
-                    >
-                      <RotateCw class="size-4" />
-                      {{ t('restartApp') }}
-                    </Button>
                   </div>
                 </div>
 
                 <div
-                  class="rounded-md border px-4 py-3 text-sm"
-                  :class="{
-                    'border-primary/40 bg-primary/10 text-primary': updateStatus === 'available',
-                    'border-destructive/30 bg-destructive/10 text-destructive':
-                      updateStatus === 'error',
-                    'bg-muted/40 text-muted-foreground':
-                      updateStatus !== 'available' && updateStatus !== 'error',
-                  }"
+                  v-if="updateMessage"
+                  class="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                 >
-                  <span v-if="updateStatus === 'available'">
-                    {{ t('updateAvailablePrefix') }}{{ availableUpdateVersion }}
-                  </span>
-                  <span v-else-if="updateMessage">{{ updateMessage }}</span>
-                  <span v-else>{{ t('updateStatusIdle') }}</span>
+                  {{ updateMessage }}
                 </div>
 
-                <div v-if="installingUpdate" class="grid gap-2">
-                  <div class="h-2 overflow-hidden rounded-full bg-muted">
-                    <div
-                      class="h-full rounded-full bg-primary transition-all"
-                      :style="{ width: `${updateProgressPercent}%` }"
-                    />
-                  </div>
-                  <p class="text-xs text-muted-foreground">
-                    {{ updateProgressText }}
-                  </p>
-                </div>
-
-                <div v-if="updateInfo?.body" class="grid gap-2">
-                  <Label>{{ t('updateNotes') }}</Label>
-                  <div
-                    class="max-h-36 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/20 px-3 py-2 text-sm"
-                  >
-                    {{ updateInfo.body }}
-                  </div>
-                </div>
               </CardContent>
             </Card>
           </div>

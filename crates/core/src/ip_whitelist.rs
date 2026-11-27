@@ -25,19 +25,19 @@ pub fn normalize_allowed_ips(entries: Vec<String>) -> Vec<String> {
 pub fn validate_allowed_ip_entry(entry: &str) -> Result<(), String> {
     let entry = entry.trim();
     if entry.is_empty() {
-        return Err("IP 白名单不能为空".to_string());
+        return Err("IP whitelist cannot be empty".to_string());
     }
 
     if entry == "0.0.0.0" || entry == "::" || entry == "0.0.0.0/0" || entry == "::/0" {
-        return Err("不能使用任意地址作为 IP 白名单项".to_string());
+        return Err("The any-address cannot be used in the IP whitelist".to_string());
     }
 
     if entry.contains('/') {
         let net = entry
             .parse::<IpNet>()
-            .map_err(|_| format!("IP 或网段无效: {entry}"))?;
+            .map_err(|_| format!("Invalid IP or network: {entry}"))?;
         if net.prefix_len() == 0 {
-            return Err("不能使用任意地址作为 IP 白名单项".to_string());
+            return Err("The any-address cannot be used in the IP whitelist".to_string());
         }
         return Ok(());
     }
@@ -45,7 +45,7 @@ pub fn validate_allowed_ip_entry(entry: &str) -> Result<(), String> {
     entry
         .parse::<IpAddr>()
         .map(drop)
-        .map_err(|_| format!("IP 或网段无效: {entry}"))
+        .map_err(|_| format!("Invalid IP or network: {entry}"))
 }
 
 /// 判断客户端 IP 是否命中白名单中的单个 IP 或 CIDR 网段。

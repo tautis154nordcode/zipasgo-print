@@ -21,40 +21,31 @@ test('release workflow marks SemVer prereleases as GitHub prereleases', () => {
   assert.match(workflow, /prerelease: \$\{\{ steps\.release_version\.outputs\.prerelease \}\}/);
 });
 
-test('desktop and headless publishing are independent after release preparation', () => {
+test('installers are built after release preparation and published last', () => {
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
 
   assert.match(workflow, /prepare-release:\n\s+needs: quality/);
   assert.match(workflow, /publish-tauri:\n\s+needs: prepare-release/);
-  assert.match(workflow, /publish-headless:\n\s+needs: prepare-release/);
-  assert.doesNotMatch(workflow, /publish-headless:\n\s+needs: publish-tauri/);
+  assert.match(workflow, /publish-release:\n\s+needs: \[prepare-release, publish-tauri\]/);
 });
 
-test('release workflow installs AppImage tools and separates NSIS from MSI', () => {
+test('release workflow builds the Windows NSIS installer and both macOS targets', () => {
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
 
-  assert.match(workflow, /xdg-utils/);
   assert.match(workflow, /--bundles nsis\n/);
-  assert.match(workflow, /--bundles msi\n/);
-  assert.doesNotMatch(workflow, /--bundles nsis,msi/);
+  assert.match(workflow, /--target aarch64-apple-darwin/);
+  assert.match(workflow, /--target x86_64-apple-darwin/);
   assert.match(workflow, /Prepare Windows CLI sidecar/);
   assert.match(workflow, /prepare-windows-cli\.mjs x86_64-pc-windows-msvc/);
 });
 
-test('release workflow keeps the release as a draft until manual publication', () => {
+test('release workflow keeps the release as a draft until every installer is uploaded', () => {
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
 
   assert.match(workflow, /gh release create/);
   assert.match(workflow, /ARGS=\([\s\S]*--draft/);
   assert.match(workflow, /releaseDraft: true/);
-});
-
-test('release note sync workflow updates updater notes after edits and publication', () => {
-  const workflow = readFileSync('.github/workflows/sync-release-notes.yml', 'utf8');
-
-  assert.match(workflow, /types: \[edited, published\]/);
-  assert.match(workflow, /printbridge-v/);
-  assert.match(workflow, /node scripts\/patch-updater-json\.mjs/);
+  assert.match(workflow, /gh release edit [\s\S]*--draft=false/);
 });
 
 test('headless packaging uses the normalized Linux package version', () => {

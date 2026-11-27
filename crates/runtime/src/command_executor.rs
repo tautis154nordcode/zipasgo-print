@@ -120,7 +120,7 @@ impl CommandExecutor for RuntimeCommandExecutor {
                 if file_hash != expected_file_hash {
                     return Err(CommandError::new(
                         CommandErrorKind::Conflict,
-                        "配置文件已变化，请重新预览后导入",
+                        "The configuration file changed, preview it again before importing",
                     ));
                 }
                 let payload =
