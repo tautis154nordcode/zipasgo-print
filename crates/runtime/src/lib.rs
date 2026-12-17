@@ -1,4 +1,4 @@
-//! PrintBridge Agent 的运行状态、平台适配和后台任务。
+//! Run state, platform adapters and background tasks of the PrintBridge agent.
 
 pub use print_bridge_core::{config, ip_whitelist, protocol, remote_protocol};
 
@@ -9,7 +9,6 @@ pub mod command_executor;
 pub mod doctor;
 pub mod document;
 pub mod download;
-pub mod html;
 pub mod ipc;
 pub mod logs;
 pub mod office;

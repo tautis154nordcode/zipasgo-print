@@ -4,9 +4,8 @@ use crate::{
     logs::TaskLogEntry,
     printing::PrintError,
     protocol::{
-        is_allowed_origin, validate_html_file_url, ClientMessage, ErrorCode, JobStatus,
-        JobValidationError, PrintJobInput, PrintQueueJobInfo, PrinterDetails, ServerMessage,
-        SupportedFormat,
+        is_allowed_origin, ClientMessage, ErrorCode, JobStatus, JobValidationError,
+        PrintQueueJobInfo, PrinterDetails, ServerMessage,
     },
     queue::QueueError,
     state::AgentState,
@@ -32,9 +31,9 @@ use std::{
 use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-const BIND_HOST: &str = "0.0.0.0";
+const BIND_HOST: &str = "127.0.0.1";
 
-/// 绑定或启动本地服务时可能出现的错误。
+/// Errors that can occur while binding or starting the local service.
 #[derive(Debug, Error)]
 pub enum ServerError {
     #[error("server bind failed: {0}")]
@@ -43,7 +42,7 @@ pub enum ServerError {
     InvalidAddress(#[from] AddrParseError),
 }
 
-/// 构建只暴露 PrintBridge WebSocket 协议的网络路由。
+/// Builds the routes that expose only the PrintBridge WebSocket protocol.
 pub fn router(state: AgentState) -> Router {
     Router::new()
         .route("/ws", get(ws_handler))
@@ -54,12 +53,12 @@ pub fn router(state: AgentState) -> Router {
         .with_state(state)
 }
 
-/// 解析服务绑定地址。Agent 固定监听所有网卡，供局域网客户端连接。
+/// Parses the service bind address. Only the websites open on this computer may reach the agent.
 pub fn configured_addr(config: &AgentConfig) -> Result<SocketAddr, AddrParseError> {
     SocketAddr::from_str(&format!("{}:{}", BIND_HOST, config.service.port))
 }
 
-/// 在当前任务中运行本地服务。
+/// Runs the local service in the current task.
 pub async fn bind_listener(config: &AgentConfig) -> Result<(SocketAddr, TcpListener), ServerError> {
     let addr = configured_addr(config)?;
     let listener = TcpListener::bind(addr).await?;
@@ -67,7 +66,7 @@ pub async fn bind_listener(config: &AgentConfig) -> Result<(SocketAddr, TcpListe
     Ok((addr, listener))
 }
 
-/// 使用已经绑定的监听器运行本地服务。
+/// Runs the local service with an already bound listener.
 pub async fn serve_listener(state: AgentState, listener: TcpListener) -> Result<(), ServerError> {
     axum::serve(
         listener,
@@ -77,7 +76,7 @@ pub async fn serve_listener(state: AgentState, listener: TcpListener) -> Result<
     Ok(())
 }
 
-/// 使用已经绑定的监听器运行服务，收到取消信号后优雅停止。
+/// Runs the service with an already bound listener and stops gracefully on cancellation.
 pub async fn serve_listener_until(
     state: AgentState,
     listener: TcpListener,
@@ -92,14 +91,14 @@ pub async fn serve_listener_until(
     Ok(())
 }
 
-/// 在当前任务中运行本地服务。
+/// Runs the local service in the current task.
 pub async fn run_server(state: AgentState) -> Result<(), ServerError> {
     let config = state.config.read().await.clone();
     let (_, listener) = bind_listener(&config).await?;
     serve_listener(state, listener).await
 }
 
-/// 把允许的浏览器连接升级为 PrintBridge WebSocket 协议。
+/// Upgrades an allowed browser connection to the PrintBridge WebSocket protocol.
 async fn ws_handler(
     State(state): State<AgentState>,
     headers: HeaderMap,
@@ -113,22 +112,22 @@ async fn ws_handler(
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    ws.on_upgrade(move |socket| handle_socket(state, socket, origin))
+    ws.on_upgrade(move |socket| handle_socket(state, socket))
 }
 
-/// 检查 WebSocket 请求 Origin 是否被当前配置允许。
+/// Checks whether the WebSocket request origin is allowed by the current configuration.
 pub async fn is_ws_origin_allowed(state: &AgentState, origin: Option<&str>) -> bool {
     let config = state.config.read().await;
     is_allowed_origin(origin, &config.security.allowed_origins)
 }
 
-/// 检查客户端 IP 是否被当前配置允许。
+/// Checks whether the client IP is allowed by the current configuration.
 pub async fn is_client_ip_allowed_for_state(state: &AgentState, client_ip: IpAddr) -> bool {
     let config = state.config.read().await;
     is_client_ip_allowed(client_ip, &config.security.allowed_ips)
 }
 
-/// 在所有 HTTP/WebSocket 路由前拦截未进入 IP 白名单的客户端。
+/// Blocks clients outside the IP allow list before every HTTP/WebSocket route.
 async fn ip_whitelist_middleware(
     State(state): State<AgentState>,
     request: Request,
@@ -145,16 +144,16 @@ async fn ip_whitelist_middleware(
     }
 }
 
-/// 构造客户端 IP 未进入白名单时的 HTTP 错误响应。
+/// Builds the HTTP error response for a client IP outside the allow list.
 fn client_ip_error_response() -> Response {
     StatusCode::FORBIDDEN.into_response()
 }
 
-/// 处理单个 WebSocket 连接，并只转发该连接接受的任务。
-async fn handle_socket(state: AgentState, socket: WebSocket, origin: Option<String>) {
+/// Handles one WebSocket connection, forwarding only the tasks this connection submitted.
+async fn handle_socket(state: AgentState, socket: WebSocket) {
     let (mut sender, mut receiver) = socket.split();
     let mut status_events = state.subscribe_status_events();
-    // 每个浏览器连接只接收自己提交任务的状态事件。
+    // Each browser connection only receives status events of the tasks it submitted.
     let mut accepted_job_ids = HashSet::new();
 
     loop {
@@ -172,7 +171,7 @@ async fn handle_socket(state: AgentState, socket: WebSocket, origin: Option<Stri
                 };
 
                 let outcome = match message {
-                    Message::Text(text) => handle_client_text(&state, &text, origin.as_deref()).await,
+                    Message::Text(text) => handle_client_text(&state, &text).await,
                     Message::Ping(payload) => {
                         if sender.send(Message::Pong(payload)).await.is_err() {
                             break;
@@ -201,7 +200,9 @@ async fn handle_socket(state: AgentState, socket: WebSocket, origin: Option<Stri
             event = status_events.recv() => {
                 match event {
                     Ok(entry) => {
-                        let Some(response) = status_message_for_connection(&entry, &accepted_job_ids) else {
+                        let Some(response) =
+                            status_message_for_connection(&entry, &accepted_job_ids)
+                        else {
                             continue;
                         };
                         match serde_json::to_string(&response) {
@@ -230,14 +231,14 @@ async fn handle_socket(state: AgentState, socket: WebSocket, origin: Option<Stri
     }
 }
 
-/// 单条客户端消息的处理结果，包含新绑定到该 socket 的任务。
+/// Result of handling one client message, including the tasks newly bound to this socket.
 struct ClientTextOutcome {
     response: ServerMessage,
     accepted_job_ids: Vec<String>,
 }
 
 impl ClientTextOutcome {
-    /// 构造未接受新任务的响应结果。
+    /// Builds a response that accepted no new task.
     fn response(response: ServerMessage) -> Self {
         Self {
             response,
@@ -246,12 +247,8 @@ impl ClientTextOutcome {
     }
 }
 
-/// 解析单条客户端文本帧，并返回协议响应。
-async fn handle_client_text(
-    state: &AgentState,
-    text: &str,
-    origin: Option<&str>,
-) -> ClientTextOutcome {
+/// Parses one client text frame and returns the protocol response.
+async fn handle_client_text(state: &AgentState, text: &str) -> ClientTextOutcome {
     let message = match serde_json::from_str::<ClientMessage>(text) {
         Ok(message) => message,
         Err(error) => {
@@ -319,6 +316,8 @@ async fn handle_client_text(
                     ));
                 }
             };
+            // Only preselects the paper on the website, so a printer that cannot tell is not an error.
+            let current_paper = state.printing.current_paper(&printer.name).ok().flatten();
             let trays = match state.printing.list_trays(&printer.name) {
                 Ok(trays) => trays,
                 Err(error) => {
@@ -349,6 +348,7 @@ async fn handle_client_text(
                     is_network: printer.is_network,
                     is_virtual: printer.is_virtual,
                     papers,
+                    current_paper,
                     trays,
                     media_types,
                 },
@@ -380,22 +380,8 @@ async fn handle_client_text(
                     error,
                 ));
             }
-            let html_local_origin = match html_local_origin(std::slice::from_ref(&job), origin) {
-                Ok(origin) => origin,
-                Err(message) => {
-                    return ClientTextOutcome::response(invalid_message_response(
-                        Some(request_id),
-                        message,
-                    ))
-                }
-            };
-
             let job_id = job.job_id.clone();
-            let result = state.queue.lock().await.accept_job_with_html_local_origin(
-                request_id.clone(),
-                job,
-                html_local_origin,
-            );
+            let result = state.queue.lock().await.accept_job(request_id.clone(), job);
             match result {
                 Ok(()) => {
                     state.queue_notify.notify_one();
@@ -436,18 +422,8 @@ async fn handle_client_text(
                     ));
                 }
             }
-            let html_local_origin = match html_local_origin(&jobs, origin) {
-                Ok(origin) => origin,
-                Err(message) => {
-                    return ClientTextOutcome::response(invalid_message_response(
-                        Some(request_id),
-                        message,
-                    ))
-                }
-            };
-
-            // 保存所有已接受的任务 ID，便于后续 worker 状态广播
-            // 只过滤回当前这个 WebSocket 连接。
+            // Keeps every accepted task ID, so later worker status broadcasts
+            // are filtered down to this WebSocket connection only.
             let queued = jobs.len();
             let job_ids = jobs
                 .iter()
@@ -458,12 +434,7 @@ async fn handle_client_text(
                 .queue
                 .lock()
                 .await
-                .accept_batch_with_html_local_origin(
-                    request_id.clone(),
-                    batch_id,
-                    jobs,
-                    html_local_origin,
-                );
+                .accept_batch(request_id.clone(), batch_id, jobs);
             match result {
                 Ok(()) => {
                     state.queue_notify.notify_one();
@@ -485,47 +456,7 @@ async fn handle_client_text(
     }
 }
 
-/// 返回可放行的本机 HTML Origin；只接受与 WebSocket 发起页完全同源的地址。
-fn html_local_origin(
-    jobs: &[PrintJobInput],
-    origin: Option<&str>,
-) -> Result<Option<String>, String> {
-    let loopback_urls = jobs
-        .iter()
-        .filter(|job| job.format == SupportedFormat::Html)
-        .filter_map(|job| job.file_url.as_deref())
-        .filter_map(|file_url| validate_html_file_url(file_url).ok())
-        .filter(is_exact_loopback_url)
-        .collect::<Vec<_>>();
-    if loopback_urls.is_empty() {
-        return Ok(None);
-    }
-
-    let Some(origin) = origin else {
-        return Err("loopback HTML URLs require a matching loopback WebSocket Origin".to_string());
-    };
-    let origin = url::Url::parse(origin)
-        .ok()
-        .filter(is_exact_loopback_url)
-        .ok_or_else(|| {
-            "loopback HTML URLs require a matching loopback WebSocket Origin".to_string()
-        })?;
-    if loopback_urls
-        .iter()
-        .any(|file_url| file_url.origin() != origin.origin())
-    {
-        return Err("loopback HTML URL must match the WebSocket Origin exactly".to_string());
-    }
-
-    Ok(Some(origin.origin().ascii_serialization()))
-}
-
-/// 判断 URL 是否使用受支持的精确 loopback 地址。
-fn is_exact_loopback_url(url: &url::Url) -> bool {
-    matches!(url.host_str(), Some("127.0.0.1") | Some("::1"))
-}
-
-/// 把任务日志记录转换为单个连接的 WebSocket 状态消息。
+/// Converts a task log entry into a WebSocket status message for one connection.
 fn status_message_for_connection(
     entry: &TaskLogEntry,
     accepted_job_ids: &HashSet<String>,
@@ -543,12 +474,11 @@ fn status_message_for_connection(
     })
 }
 
-/// 把队列接收失败映射为协议错误消息。
+/// Maps a queue acceptance failure to a protocol error message.
 fn queue_error_response(request_id: Option<String>, error: QueueError) -> ServerMessage {
     let error_code = match error {
         QueueError::DuplicateJobId => ErrorCode::JobDuplicated,
         QueueError::DuplicateBatchId => ErrorCode::BatchDuplicated,
-        QueueError::InvalidMessage => ErrorCode::InvalidMessage,
     };
 
     ServerMessage::Error {
@@ -558,16 +488,7 @@ fn queue_error_response(request_id: Option<String>, error: QueueError) -> Server
     }
 }
 
-/// 构造协议字段无效时的错误响应。
-fn invalid_message_response(request_id: Option<String>, message: String) -> ServerMessage {
-    ServerMessage::Error {
-        request_id,
-        error_code: ErrorCode::InvalidMessage,
-        message,
-    }
-}
-
-/// 把任务字段校验失败映射为 WebSocket 协议错误消息。
+/// Maps a task field validation failure to a WebSocket protocol error message.
 fn job_validation_error_response(
     request_id: Option<String>,
     error: JobValidationError,
@@ -581,15 +502,7 @@ fn job_validation_error_response(
         | JobValidationError::MissingFileUrl
         | JobValidationError::FileRawDataNotAllowed
         | JobValidationError::InvalidRawData
-        | JobValidationError::MissingHtmlFileUrl
-        | JobValidationError::InvalidHtmlFileUrl
-        | JobValidationError::HtmlInlineNotAllowed
-        | JobValidationError::MissingRawHtml
-        | JobValidationError::RawHtmlFileUrlNotAllowed
-        | JobValidationError::HtmlDataBase64NotAllowed
-        | JobValidationError::NonHtmlHtmlNotAllowed
-        | JobValidationError::NonHtmlWaitNotAllowed
-        | JobValidationError::HtmlWaitOutOfRange => ErrorCode::InvalidMessage,
+        | JobValidationError::InvalidPages => ErrorCode::InvalidMessage,
     };
 
     ServerMessage::Error {
@@ -599,7 +512,7 @@ fn job_validation_error_response(
     }
 }
 
-/// 把打印后端错误映射为 WebSocket 协议错误消息。
+/// Maps a print backend error to a WebSocket protocol error message.
 fn print_error_response(request_id: Option<String>, error: PrintError) -> ServerMessage {
     let error_code = match error {
         PrintError::PrinterNotFound(_) => ErrorCode::PrinterNotFound,
@@ -625,8 +538,7 @@ mod tests {
             PaperInfo, PrintBackend, PrintOptions, PrintResult, PrintSubmission, PrinterInfo,
             RawPrintOptions,
         },
-        protocol::{ErrorCode, JobStatus, JobValidationError, ServerMessage},
-        queue::QueueError,
+        protocol::{ErrorCode, JobStatus, ServerMessage},
         server::{configured_addr, is_client_ip_allowed_for_state, is_ws_origin_allowed},
         state::AgentState,
     };
@@ -645,27 +557,6 @@ mod tests {
     #[test]
     fn router_builds_with_state() {
         let _router = super::router(AgentState::new(AgentConfig::default()));
-    }
-
-    #[test]
-    fn html_source_validation_errors_map_to_invalid_message() {
-        assert!(matches!(
-            super::job_validation_error_response(
-                Some("request-1".to_string()),
-                JobValidationError::InvalidHtmlFileUrl,
-            ),
-            ServerMessage::Error {
-                error_code: ErrorCode::InvalidMessage,
-                ..
-            }
-        ));
-        assert!(matches!(
-            super::queue_error_response(Some("request-1".to_string()), QueueError::InvalidMessage),
-            ServerMessage::Error {
-                error_code: ErrorCode::InvalidMessage,
-                ..
-            }
-        ));
     }
 
     #[tokio::test]
@@ -697,7 +588,7 @@ mod tests {
 
         let addr = configured_addr(&config).unwrap();
 
-        assert_eq!(addr.to_string(), "0.0.0.0:19001");
+        assert_eq!(addr.to_string(), "127.0.0.1:19001");
     }
 
     #[test]
@@ -783,7 +674,6 @@ mod tests {
         let outcome = super::handle_client_text(
             &state,
             r#"{"type":"get_printers_list","request_id":"REQ-PRINTERS"}"#,
-            None,
         )
         .await;
 
@@ -849,7 +739,6 @@ mod tests {
         let outcome = super::handle_client_text(
             &state,
             r#"{"type":"get_printer_info","request_id":"REQ-INFO","printer_name":"Zebra ZD421"}"#,
-            None,
         )
         .await;
 
@@ -871,6 +760,7 @@ mod tests {
                         width_mm: 60.0,
                         height_mm: 40.0,
                     }],
+                    current_paper: None,
                     trays: vec![crate::printing::PrinterTrayInfo {
                         id: "tray-1".to_string(),
                         name: "Tray 1".to_string(),
@@ -899,10 +789,10 @@ mod tests {
                     printer_name: None,
                     file_url: Some("https://example.com/label.pdf".to_string()),
                     data_base64: None,
-                    html: None,
-                    wait_ms: None,
                     copies: Some(1),
                     paper: None,
+                    scaling: Default::default(),
+                    pages: None,
                 },
             )
             .unwrap();
@@ -910,7 +800,6 @@ mod tests {
         let outcome = super::handle_client_text(
             &state,
             r#"{"type":"get_print_queue","request_id":"REQ-QUEUE"}"#,
-            None,
         )
         .await;
 
@@ -930,36 +819,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn websocket_allows_html_from_its_exact_loopback_origin() {
+    async fn websocket_rejects_the_removed_html_format() {
         let state = AgentState::new(AgentConfig::default());
         let outcome = super::handle_client_text(
             &state,
-            r#"{"type":"print","request_id":"REQ-LOCAL","job_id":"JOB-LOCAL","format":"html","file_url":"http://127.0.0.1:6688/static/Sample.html","copies":1}"#,
-            Some("http://127.0.0.1:6688"),
-        )
-        .await;
-
-        assert!(matches!(
-            outcome.response,
-            ServerMessage::JobStatus {
-                status: JobStatus::Queued,
-                ..
-            }
-        ));
-        let queued = state.queue.lock().await.pending_jobs();
-        assert_eq!(
-            queued[0].html_local_origin.as_deref(),
-            Some("http://127.0.0.1:6688")
-        );
-    }
-
-    #[tokio::test]
-    async fn websocket_rejects_html_from_a_different_loopback_origin() {
-        let state = AgentState::new(AgentConfig::default());
-        let outcome = super::handle_client_text(
-            &state,
-            r#"{"type":"print","request_id":"REQ-LOCAL","job_id":"JOB-LOCAL","format":"html","file_url":"http://127.0.0.1:6688/static/Sample.html","copies":1}"#,
-            Some("http://127.0.0.1:5173"),
+            r#"{"type":"print","request_id":"REQ-HTML","job_id":"JOB-HTML","format":"html","file_url":"https://example.com/label.html","copies":1}"#,
         )
         .await;
 
@@ -971,31 +835,6 @@ mod tests {
             }
         ));
         assert!(state.queue.lock().await.pending_jobs().is_empty());
-    }
-
-    #[tokio::test]
-    async fn websocket_batch_does_not_grant_loopback_access_to_public_html() {
-        let state = AgentState::new(AgentConfig::default());
-        let outcome = super::handle_client_text(
-            &state,
-            r#"{"type":"print_batch","request_id":"REQ-BATCH","batch_id":"BATCH-LOCAL","jobs":[{"job_id":"JOB-LOCAL","format":"html","file_url":"http://127.0.0.1:6688/static/Sample.html","copies":1},{"job_id":"JOB-PUBLIC","format":"html","file_url":"https://example.com/Sample.html","copies":1}]}"#,
-            Some("http://127.0.0.1:6688"),
-        )
-        .await;
-
-        assert!(matches!(
-            outcome.response,
-            ServerMessage::JobStatus {
-                status: JobStatus::Queued,
-                ..
-            }
-        ));
-        let queued = state.queue.lock().await.pending_jobs();
-        assert_eq!(
-            queued[0].html_local_origin.as_deref(),
-            Some("http://127.0.0.1:6688")
-        );
-        assert_eq!(queued[1].html_local_origin, None);
     }
 
     struct ListingPrintBackend {
@@ -1051,7 +890,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ws_origin_gate_uses_configured_allowed_origins() {
+    async fn ws_origin_gate_allows_only_zipasgo_websites() {
         let config = AgentConfig {
             security: SecurityConfig {
                 allowed_origins: vec!["http://localhost:5173".to_string()],
@@ -1061,8 +900,8 @@ mod tests {
         };
         let state = AgentState::new(config);
 
-        assert!(is_ws_origin_allowed(&state, Some("http://localhost:5173")).await);
-        assert!(!is_ws_origin_allowed(&state, Some("https://evil.example")).await);
+        assert!(is_ws_origin_allowed(&state, Some("https://my.zipasgo.com")).await);
+        assert!(!is_ws_origin_allowed(&state, Some("http://localhost:5173")).await);
         assert!(!is_ws_origin_allowed(&state, None).await);
     }
 

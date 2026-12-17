@@ -8,31 +8,31 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// 系统配置目录中使用的应用目录名。
+/// App directory name used inside the system configuration directory.
 pub const APP_CONFIG_DIR_NAME: &str = "com.zipasgo.print";
-/// Agent 配置文件名。
+/// Agent configuration file name.
 pub const CONFIG_FILE_NAME: &str = "config.json";
-/// 本地任务历史数据库文件名。
+/// Local task history database file name.
 pub const TASK_HISTORY_FILE_NAME: &str = "task_history.sqlite3";
-/// 远程任务去重和状态回报数据库文件名。
+/// Database file name for remote task de-duplication and status reports.
 pub const REMOTE_STORE_FILE_NAME: &str = "remote.sqlite3";
-/// 覆盖配置文件路径的环境变量名。
+/// Environment variable that overrides the configuration file path.
 pub const CONFIG_PATH_OVERRIDE_ENV: &str = "PRINT_BRIDGE_CONFIG_PATH";
-/// 覆盖数据目录路径的环境变量名。
+/// Environment variable that overrides the data directory path.
 pub const DATA_DIR_OVERRIDE_ENV: &str = "PRINT_BRIDGE_DATA_DIR";
 
-/// 用户可配置的最小本地服务端口。
+/// Lowest local service port a user may configure.
 pub const MIN_SERVICE_PORT: u16 = 10000;
-/// 用户可配置的最大本地服务端口。
+/// Highest local service port a user may configure.
 pub const MAX_SERVICE_PORT: u16 = u16::MAX;
-/// PrintBridge Agent 默认本地服务端口。
+/// Default local service port of the PrintBridge agent.
 pub const DEFAULT_PORT: u16 = 17890;
-/// 远程任务轮询允许的最小间隔秒数。
+/// Shortest allowed remote task polling interval, in seconds.
 pub const MIN_REMOTE_POLL_INTERVAL_SECONDS: u64 = 3;
-/// 远程状态回报允许的最小重试次数。
+/// Fewest allowed retries for remote status reports.
 pub const MIN_REMOTE_MAX_REPORT_RETRIES: u32 = 1;
 
-/// ZipasGo websites allowed to print without any setup on the user's computer.
+/// The only websites allowed to print. Not a setting, so nobody can be talked into adding another one.
 const ZIPASGO_ORIGINS: [&str; 4] = [
     "https://admin.zipasgo.com",
     "https://my.zipasgo.com",
@@ -40,7 +40,14 @@ const ZIPASGO_ORIGINS: [&str; 4] = [
     "https://dev-zipasgo-client.nordcode.io",
 ];
 
-/// 返回默认 IP 白名单，保留本机回环地址。
+fn zipasgo_origins() -> Vec<String> {
+    ZIPASGO_ORIGINS
+        .iter()
+        .map(|origin| origin.to_string())
+        .collect()
+}
+
+/// Returns the default IP allow list, keeping the loopback address.
 fn default_allowed_ips() -> Vec<String> {
     vec![REQUIRED_LOOPBACK_IP.to_string()]
 }
@@ -49,7 +56,7 @@ fn default_ui_language() -> UiLanguage {
     UiLanguage::En
 }
 
-/// 返回 CLI 使用的配置文件路径。
+/// Returns the configuration file path used by the CLI.
 pub fn cli_config_path() -> Result<PathBuf, io::Error> {
     if let Some(path) = env::var_os(CONFIG_PATH_OVERRIDE_ENV) {
         return Ok(PathBuf::from(path));
@@ -58,12 +65,12 @@ pub fn cli_config_path() -> Result<PathBuf, io::Error> {
     Ok(cli_data_dir()?.join(CONFIG_FILE_NAME))
 }
 
-/// 返回 CLI 使用的任务历史数据库路径。
+/// Returns the task history database path used by the CLI.
 pub fn cli_task_history_path() -> Result<PathBuf, io::Error> {
     Ok(cli_data_dir()?.join(TASK_HISTORY_FILE_NAME))
 }
 
-/// 返回 CLI 和 headless serve 使用的数据目录。
+/// Returns the data directory used by the CLI and headless serve.
 pub fn cli_data_dir() -> Result<PathBuf, io::Error> {
     if let Some(dir) = env::var_os(DATA_DIR_OVERRIDE_ENV) {
         return Ok(PathBuf::from(dir));
@@ -72,7 +79,7 @@ pub fn cli_data_dir() -> Result<PathBuf, io::Error> {
     platform_config_dir().map(|dir| dir.join(APP_CONFIG_DIR_NAME))
 }
 
-/// 返回 headless serve 使用的远程任务数据库路径。
+/// Returns the remote task database path used by headless serve.
 pub fn cli_remote_store_path() -> Result<PathBuf, io::Error> {
     Ok(cli_data_dir()?.join(REMOTE_STORE_FILE_NAME))
 }
@@ -105,7 +112,7 @@ fn home_dir() -> Result<PathBuf, io::Error> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))
 }
 
-/// 本地 PrintBridge Agent 的持久化配置。
+/// Persisted configuration of the local PrintBridge agent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentConfig {
     pub service: ServiceConfig,
@@ -117,14 +124,14 @@ pub struct AgentConfig {
     pub remote: RemoteConfig,
 }
 
-/// 本地 HTTP/WebSocket 服务绑定设置。
+/// Local HTTP/WebSocket service bind settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceConfig {
     pub host: String,
     pub port: u16,
 }
 
-/// 允许打开 PrintBridge WebSocket 会话的浏览器 Origin。
+/// Browser origins allowed to open a PrintBridge WebSocket session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecurityConfig {
     pub allowed_origins: Vec<String>,
@@ -132,7 +139,7 @@ pub struct SecurityConfig {
     pub allowed_ips: Vec<String>,
 }
 
-/// 打印任务未提供覆盖项时使用的默认打印设置。
+/// Default print settings used when a print task gives no overrides.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrintingConfig {
     pub default_printer: Option<String>,
@@ -140,7 +147,7 @@ pub struct PrintingConfig {
     pub default_copies: u16,
 }
 
-/// 下载、批量任务和打印份数的运行时安全限制。
+/// Runtime safety limits for downloads, batches and copies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LimitsConfig {
     pub max_file_size_mb: u64,
@@ -149,7 +156,7 @@ pub struct LimitsConfig {
     pub download_timeout_seconds: u64,
 }
 
-/// 桌面应用偏好设置。
+/// Desktop app preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppConfig {
     pub autostart: bool,
@@ -157,7 +164,7 @@ pub struct AppConfig {
     pub language: UiLanguage,
 }
 
-/// 桌面 UI 语言。
+/// Desktop UI language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UiLanguage {
     #[serde(rename = "zh-CN")]
@@ -166,7 +173,7 @@ pub enum UiLanguage {
     En,
 }
 
-/// 远程任务轮询和状态回报设置。
+/// Remote task polling and status report settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteConfig {
     pub enabled: bool,
@@ -195,7 +202,7 @@ impl Default for RemoteConfig {
 }
 
 impl Default for AgentConfig {
-    /// 创建首次运行配置，并使用仅限本机访问的服务默认值。
+    /// Creates the first-run configuration with local-only service defaults.
     fn default() -> Self {
         Self {
             service: ServiceConfig {
@@ -203,10 +210,7 @@ impl Default for AgentConfig {
                 port: DEFAULT_PORT,
             },
             security: SecurityConfig {
-                allowed_origins: ZIPASGO_ORIGINS
-                    .iter()
-                    .map(|origin| origin.to_string())
-                    .collect(),
+                allowed_origins: zipasgo_origins(),
                 allowed_ips: default_allowed_ips(),
             },
             printing: PrintingConfig {
@@ -230,14 +234,15 @@ impl Default for AgentConfig {
 }
 
 impl AgentConfig {
-    /// 保持兼容字段为本机默认值；服务端实际监听地址由 server 模块决定。
+    /// Keeps the compatibility field at its local default; the server module decides the actual listen address.
     pub fn normalized(mut self) -> Self {
+        self.security.allowed_origins = zipasgo_origins();
         self.service.host = "127.0.0.1".to_string();
         self.security.allowed_ips = normalize_allowed_ips(self.security.allowed_ips);
         self
     }
 
-    /// 从磁盘加载配置；文件不存在时返回默认配置。
+    /// Loads the configuration from disk; returns the defaults when the file does not exist.
     pub fn load(path: &Path) -> Result<Self, io::Error> {
         if !path.exists() {
             return Ok(Self::default());
@@ -249,7 +254,7 @@ impl AgentConfig {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
-    /// 把规范化后的配置保存到磁盘，必要时创建父目录。
+    /// Saves the normalised configuration to disk, creating parent directories when needed.
     pub fn save(&self, path: &Path) -> Result<(), io::Error> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;

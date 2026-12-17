@@ -4,13 +4,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 
 export const ONBOARDING_COMPLETED_STORAGE_KEY = 'printbridge.onboarding.completed';
 
-type OnboardingTab =
-  | 'settings'
-  | 'remote'
-  | 'website-whitelist'
-  | 'ip-whitelist'
-  | 'logs'
-  | 'updates';
+type OnboardingTab = 'settings' | 'remote' | 'logs' | 'updates';
 
 type Translate = (key: string) => string;
 
@@ -69,18 +63,6 @@ const ONBOARDING_STEPS: OnboardingStep[] = [
     descriptionKey: 'onboardingRemoteDescription',
   },
   {
-    selector: '[data-tour="website-whitelist"]',
-    tab: 'website-whitelist',
-    titleKey: 'onboardingWebsiteTitle',
-    descriptionKey: 'onboardingWebsiteDescription',
-  },
-  {
-    selector: '[data-tour="ip-whitelist"]',
-    tab: 'ip-whitelist',
-    titleKey: 'onboardingIpTitle',
-    descriptionKey: 'onboardingIpDescription',
-  },
-  {
     selector: '[data-tour="task-history"]',
     tab: 'logs',
     titleKey: 'onboardingTasksTitle',
@@ -94,17 +76,17 @@ const ONBOARDING_STEPS: OnboardingStep[] = [
   },
 ];
 
-/** 判断当前 WebView 是否已经完成或跳过首次使用引导。 */
+/** Checks whether this WebView has completed or skipped the first-run tour. */
 export function isOnboardingCompleted(storage: Storage = window.localStorage): boolean {
   return storage.getItem(ONBOARDING_COMPLETED_STORAGE_KEY) === 'true';
 }
 
-/** 记录当前 WebView 已经完成或跳过首次使用引导。 */
+/** Records that this WebView has completed or skipped the first-run tour. */
 export function markOnboardingCompleted(storage: Storage = window.localStorage): void {
   storage.setItem(ONBOARDING_COMPLETED_STORAGE_KEY, 'true');
 }
 
-/** 等待跨 Tab 后的目标元素渲染，超时后允许跳过当前步骤。 */
+/** Waits for the target element after a tab switch; allows skipping the step after a timeout. */
 async function waitForElement(selector: string, timeoutMs = 500): Promise<boolean> {
   if (document.querySelector(selector)) return true;
 
@@ -124,7 +106,7 @@ async function waitForElement(selector: string, timeoutMs = 500): Promise<boolea
   });
 }
 
-/** 在 Driver.js 弹层中加入唯一的显式退出操作。 */
+/** Adds the single explicit exit action to the Driver.js popover. */
 function renderSkipButton(popover: PopoverDOM, label: string, onSkip: () => void): void {
   const button = document.createElement('button');
   button.type = 'button';
@@ -134,7 +116,7 @@ function renderSkipButton(popover: PopoverDOM, label: string, onSkip: () => void
   popover.footerButtons.prepend(button);
 }
 
-/** 管理桌面窗口首次可见门控、Driver.js 生命周期和手动重播。 */
+/** Manages the first-visible gate of the desktop window, the Driver.js lifecycle and manual replay. */
 export function useOnboarding(options: UseOnboardingOptions): OnboardingController {
   const windowHasBeenVisible = ref(false);
   let autoStartAttempted = false;

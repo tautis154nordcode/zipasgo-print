@@ -1,4 +1,4 @@
-/// 等待 SIGINT 或 SIGTERM，触发一次优雅关闭。
+/// Waits for SIGINT or SIGTERM and triggers one graceful shutdown.
 pub async fn shutdown_signal() -> std::io::Result<()> {
     #[cfg(unix)]
     {

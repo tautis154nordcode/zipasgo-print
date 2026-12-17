@@ -1,32 +1,28 @@
-use crate::protocol::{validate_html_file_url, PrintJobInput, SupportedFormat};
+use crate::protocol::PrintJobInput;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 use thiserror::Error;
 
-/// 已进入本地 FIFO 队列的打印任务。
+/// A print task that entered the local FIFO queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QueuedJob {
     pub request_id: String,
     pub batch_id: Option<String>,
     pub job: PrintJobInput,
     #[serde(default)]
-    pub html_local_origin: Option<String>,
-    #[serde(default)]
     pub remote: bool,
 }
 
-/// 可映射回协议错误码的队列接收错误。
+/// Queue acceptance error that maps back to a protocol error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum QueueError {
     #[error("duplicate job id")]
     DuplicateJobId,
     #[error("duplicate batch id")]
     DuplicateBatchId,
-    #[error("invalid message")]
-    InvalidMessage,
 }
 
-/// 内存队列状态，以及任务和批次的重复保护。
+/// In-memory queue state, plus duplicate protection for tasks and batches.
 #[derive(Debug, Default, Clone)]
 pub struct QueueState {
     pending: VecDeque<QueuedJob>,
@@ -35,18 +31,17 @@ pub struct QueueState {
 }
 
 impl QueueState {
-    /// 检查任务 ID 是否重复后接收单个任务。
+    /// Accepts a single task after checking its task ID is not a duplicate.
     pub fn accept_job(&mut self, request_id: String, job: PrintJobInput) -> Result<(), QueueError> {
         self.accept_queued_job(QueuedJob {
             request_id,
             batch_id: None,
             job,
-            html_local_origin: None,
             remote: false,
         })
     }
 
-    /// 接收远程服务拉取到的单个任务。
+    /// Accepts a single task pulled from the remote service.
     pub fn accept_remote_job(
         &mut self,
         request_id: String,
@@ -56,13 +51,11 @@ impl QueueState {
             request_id,
             batch_id: None,
             job,
-            html_local_origin: None,
             remote: true,
         })
     }
 
     fn accept_queued_job(&mut self, queued_job: QueuedJob) -> Result<(), QueueError> {
-        validate_html_source(&queued_job.job)?;
         if self.seen_job_ids.contains(&queued_job.job.job_id) {
             return Err(QueueError::DuplicateJobId);
         }
@@ -72,7 +65,7 @@ impl QueueState {
         Ok(())
     }
 
-    /// 仅当批次和每个任务 ID 都唯一时接收整批任务。
+    /// Accepts a whole batch only when the batch ID and every task ID are unique.
     pub fn accept_batch(
         &mut self,
         request_id: String,
@@ -82,35 +75,7 @@ impl QueueState {
         self.accept_batch_with_remote(request_id, batch_id, jobs, false)
     }
 
-    /// 接收来自浏览器连接的任务，并保存已验证的本机 HTML Origin。
-    pub fn accept_job_with_html_local_origin(
-        &mut self,
-        request_id: String,
-        job: PrintJobInput,
-        html_local_origin: Option<String>,
-    ) -> Result<(), QueueError> {
-        let job_html_local_origin = html_local_origin_for_job(&job, &html_local_origin);
-        self.accept_queued_job(QueuedJob {
-            request_id,
-            batch_id: None,
-            job,
-            html_local_origin: job_html_local_origin,
-            remote: false,
-        })
-    }
-
-    /// 接收来自浏览器连接的批量任务，并保存已验证的本机 HTML Origin。
-    pub fn accept_batch_with_html_local_origin(
-        &mut self,
-        request_id: String,
-        batch_id: String,
-        jobs: Vec<PrintJobInput>,
-        html_local_origin: Option<String>,
-    ) -> Result<(), QueueError> {
-        self.accept_batch_with_html_origin(request_id, batch_id, jobs, false, html_local_origin)
-    }
-
-    /// 接收远程服务拉取到的整批任务。
+    /// Accepts a whole batch pulled from the remote service.
     pub fn accept_remote_batch(
         &mut self,
         request_id: String,
@@ -127,20 +92,6 @@ impl QueueState {
         jobs: Vec<PrintJobInput>,
         remote: bool,
     ) -> Result<(), QueueError> {
-        self.accept_batch_with_html_origin(request_id, batch_id, jobs, remote, None)
-    }
-
-    fn accept_batch_with_html_origin(
-        &mut self,
-        request_id: String,
-        batch_id: String,
-        jobs: Vec<PrintJobInput>,
-        remote: bool,
-        html_local_origin: Option<String>,
-    ) -> Result<(), QueueError> {
-        for job in &jobs {
-            validate_html_source(job)?;
-        }
         if self.seen_batch_ids.contains(&batch_id) {
             return Err(QueueError::DuplicateBatchId);
         }
@@ -156,12 +107,10 @@ impl QueueState {
         self.seen_batch_ids.insert(batch_id.clone());
         for job in jobs {
             self.seen_job_ids.insert(job.job_id.clone());
-            let job_html_local_origin = html_local_origin_for_job(&job, &html_local_origin);
             self.pending.push_back(QueuedJob {
                 request_id: request_id.clone(),
                 batch_id: Some(batch_id.clone()),
                 job,
-                html_local_origin: job_html_local_origin,
                 remote,
             });
         }
@@ -169,44 +118,13 @@ impl QueueState {
         Ok(())
     }
 
-    /// 按 FIFO 顺序弹出下一个 worker 要处理的任务。
+    /// Pops the next task for the worker in FIFO order.
     pub fn pop_next(&mut self) -> Option<QueuedJob> {
         self.pending.pop_front()
     }
 
-    /// 返回当前尚未被 worker 取走的内存队列快照。
+    /// Returns a snapshot of the in-memory queue the worker has not taken yet.
     pub fn pending_jobs(&self) -> Vec<QueuedJob> {
         self.pending.iter().cloned().collect()
     }
-}
-
-/// 只把已验证的本机 Origin 附加到与其完全同源的 HTML 作业。
-fn html_local_origin_for_job(
-    job: &PrintJobInput,
-    html_local_origin: &Option<String>,
-) -> Option<String> {
-    let file_url = job.file_url.as_deref()?;
-    let origin = validate_html_file_url(file_url)
-        .ok()?
-        .origin()
-        .ascii_serialization();
-    html_local_origin
-        .as_ref()
-        .filter(|allowed_origin| **allowed_origin == origin)
-        .cloned()
-}
-
-fn validate_html_source(job: &PrintJobInput) -> Result<(), QueueError> {
-    if job.format != SupportedFormat::Html {
-        return Ok(());
-    }
-
-    let file_url = job
-        .file_url
-        .as_deref()
-        .filter(|value| !value.is_empty())
-        .ok_or(QueueError::InvalidMessage)?;
-    validate_html_file_url(file_url)
-        .map(|_| ())
-        .map_err(|_| QueueError::InvalidMessage)
 }

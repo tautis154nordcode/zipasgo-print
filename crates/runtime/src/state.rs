@@ -1,6 +1,5 @@
 use crate::{
     config::{AgentConfig, MIN_REMOTE_MAX_REPORT_RETRIES, MIN_REMOTE_POLL_INTERVAL_SECONDS},
-    html::{browser::BrowserHtmlRenderer, resource_policy::ResourcePolicy, HtmlRenderer},
     ip_whitelist::validate_allowed_ip_entry,
     logs::LogStore,
     logs::TaskLogEntry,
@@ -15,7 +14,7 @@ use tokio::sync::{broadcast, Mutex, Notify, RwLock};
 
 const STATUS_EVENT_CAPACITY: usize = 128;
 
-/// Tauri 命令、HTTP 路由和 worker 共享的运行时状态。
+/// Runtime state shared by Tauri commands, HTTP routes and workers.
 #[derive(Clone)]
 pub struct AgentState {
     pub config: Arc<RwLock<AgentConfig>>,
@@ -27,68 +26,42 @@ pub struct AgentState {
     pub remote_notify: Arc<Notify>,
     pub print_lock: Arc<Mutex<()>>,
     pub printing: Arc<dyn PrintBackend + Send + Sync>,
-    pub html_renderer: Arc<dyn HtmlRenderer>,
     pub remote_store: Option<Arc<RemoteStore>>,
     pub task_history: Option<Arc<TaskHistoryStore>>,
 }
 
 impl AgentState {
-    /// 使用当前平台默认打印后端创建应用状态。
+    /// Creates the app state with the platform's default print backend.
     pub fn new(config: AgentConfig) -> Self {
         Self::with_printing(config, default_backend())
     }
 
-    /// 创建会把配置持久化到指定路径的应用状态。
+    /// Creates an app state that persists the configuration at the given path.
     pub fn with_config_path(config: AgentConfig, config_path: PathBuf) -> Self {
         Self::with_config_path_and_printing(config, config_path, default_backend())
     }
 
-    /// 使用注入的打印后端创建可持久化的应用状态。
+    /// Creates a persistent app state with an injected print backend.
     pub fn with_config_path_and_printing(
         config: AgentConfig,
         config_path: PathBuf,
         printing: Box<dyn PrintBackend + Send + Sync>,
     ) -> Self {
-        Self::with_config_path_printing_and_html_renderer(
-            config,
-            config_path,
-            printing,
-            default_html_renderer(),
-        )
+        Self::with_printing_and_config_path(config, printing, Some(config_path))
     }
 
-    /// 使用注入的打印后端创建不绑定配置文件的应用状态。
+    /// Creates an app state with an injected print backend and no configuration file.
     pub fn with_printing(
         config: AgentConfig,
         printing: Box<dyn PrintBackend + Send + Sync>,
     ) -> Self {
-        Self::with_printing_and_html_renderer(config, printing, default_html_renderer())
+        Self::with_printing_and_config_path(config, printing, None)
     }
 
-    /// 使用注入的打印和 HTML 渲染后端创建不绑定配置文件的应用状态。
-    pub fn with_printing_and_html_renderer(
-        config: AgentConfig,
-        printing: Box<dyn PrintBackend + Send + Sync>,
-        html_renderer: Arc<dyn HtmlRenderer>,
-    ) -> Self {
-        Self::with_printing_and_config_path(config, printing, html_renderer, None)
-    }
-
-    /// 使用注入的打印和 HTML 渲染后端创建可持久化的应用状态。
-    pub fn with_config_path_printing_and_html_renderer(
-        config: AgentConfig,
-        config_path: PathBuf,
-        printing: Box<dyn PrintBackend + Send + Sync>,
-        html_renderer: Arc<dyn HtmlRenderer>,
-    ) -> Self {
-        Self::with_printing_and_config_path(config, printing, html_renderer, Some(config_path))
-    }
-
-    /// 构造所有公开构造函数共用的状态容器。
+    /// Builds the state container shared by all public constructors.
     fn with_printing_and_config_path(
         config: AgentConfig,
         printing: Box<dyn PrintBackend + Send + Sync>,
-        html_renderer: Arc<dyn HtmlRenderer>,
         config_path: Option<PathBuf>,
     ) -> Self {
         let (status_events, _) = broadcast::channel(STATUS_EVENT_CAPACITY);
@@ -102,25 +75,24 @@ impl AgentState {
             remote_notify: Arc::new(Notify::new()),
             print_lock: Arc::new(Mutex::new(())),
             printing: Arc::from(printing),
-            html_renderer,
             remote_store: None,
             task_history: None,
         }
     }
 
-    /// 注入远程任务 SQLite 存储，供生产启动和相关测试使用。
+    /// Injects the remote task SQLite store, for production start-up and related tests.
     pub fn with_remote_store(mut self, remote_store: RemoteStore) -> Self {
         self.remote_store = Some(Arc::new(remote_store));
         self
     }
 
-    /// 注入任务历史 SQLite 存储，供生产启动和相关测试使用。
+    /// Injects the task history SQLite store, for production start-up and related tests.
     pub fn with_task_history_store(mut self, task_history: TaskHistoryStore) -> Self {
         self.task_history = Some(Arc::new(task_history));
         self
     }
 
-    /// 校验、按需持久化并应用新配置。
+    /// Validates, persists when needed and applies a new configuration.
     pub async fn save_config(&self, config: AgentConfig) -> Result<AgentConfig, io::Error> {
         for origin in &config.security.allowed_origins {
             validate_origin(origin)
@@ -155,19 +127,15 @@ impl AgentState {
         Ok(config)
     }
 
-    /// 为单个 WebSocket 连接订阅 worker 状态事件。
+    /// Subscribes one WebSocket connection to worker status events.
     pub fn subscribe_status_events(&self) -> broadcast::Receiver<TaskLogEntry> {
         self.status_events.subscribe()
     }
 
-    /// 向活跃订阅者广播状态事件。
+    /// Broadcasts a status event to active subscribers.
     pub fn broadcast_status(&self, entry: TaskLogEntry) {
         let _ = self.status_events.send(entry);
     }
-}
-
-fn default_html_renderer() -> Arc<dyn HtmlRenderer> {
-    Arc::new(BrowserHtmlRenderer::new(ResourcePolicy::system()))
 }
 
 #[cfg(test)]

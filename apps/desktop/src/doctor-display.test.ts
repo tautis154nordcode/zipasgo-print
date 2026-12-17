@@ -47,7 +47,6 @@ describe('doctor display mapping', () => {
       'agent.ipc',
       'service.port',
       'printing.printers',
-      'browser.available',
       'office.docx',
       'office.xlsx',
       'office.pptx',

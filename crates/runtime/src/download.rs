@@ -12,7 +12,7 @@ use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-/// 下载浏览器提供的打印文件时产生的错误。
+/// Error while downloading a print file provided by the browser.
 #[derive(Debug, Error)]
 pub enum DownloadError {
     #[error("invalid file url")]
@@ -25,15 +25,15 @@ pub enum DownloadError {
     Request(reqwest::Error),
 }
 
-/// 文件下载和临时文件写入的统一返回结果。
+/// Common result type of file downloads and temp file writes.
 pub type DownloadResult<T> = Result<T, DownloadError>;
 
-/// 把已校验的 HTTP(S) 或 PDF data URL 文件保存到唯一临时路径。
+/// Saves a validated HTTP(S) or PDF data URL file to a unique temp path.
 pub async fn download_to_temp(file_url: &str, limits: &LimitsConfig) -> DownloadResult<PathBuf> {
     download_to_path(file_url, limits, temp_download_path()).await
 }
 
-/// 流式写入文件到指定路径，同时执行配置的大小和超时限制。
+/// Streams a file to the given path, enforcing the configured size and timeout limits.
 async fn download_to_path(
     file_url: &str,
     limits: &LimitsConfig,
@@ -68,8 +68,8 @@ async fn download_to_path(
     let mut downloaded = 0_u64;
     let mut stream = response.bytes_stream();
 
-    // Content-Length 可能不存在或不准确，所以还要在流式下载时
-    // 再次执行字节限制，并在失败时删除残留文件。
+    // Content-Length may be missing or wrong, so the byte limit is enforced again while streaming
+    // and the leftover file is deleted on failure.
     while let Some(chunk) = stream.next().await {
         let chunk =
             chunk.map_err(|error| cleanup_download(&path, DownloadError::Request(error)))?;
@@ -88,7 +88,7 @@ async fn download_to_path(
     Ok(path)
 }
 
-/// 解码浏览器 SDK 生成的 base64 PDF data URL，并写入临时文件。
+/// Decodes a base64 PDF data URL from the browser SDK and writes it to a temp file.
 async fn write_pdf_data_url_to_path(
     file_url: &str,
     limits: &LimitsConfig,
@@ -113,13 +113,13 @@ async fn write_pdf_data_url_to_path(
     Ok(path)
 }
 
-/// 删除部分下载文件，并返回原始错误继续向上传递。
+/// Deletes a partial download and passes the original error on.
 fn cleanup_download(path: &Path, error: DownloadError) -> DownloadError {
     let _ = std::fs::remove_file(path);
     error
 }
 
-/// 为传入打印文档生成低冲突风险的临时文件路径。
+/// Builds a low-collision temp file path for an incoming print document.
 fn temp_download_path() -> PathBuf {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)

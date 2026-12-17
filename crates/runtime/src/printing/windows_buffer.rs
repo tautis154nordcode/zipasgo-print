@@ -6,7 +6,7 @@ pub(super) enum BufferRead {
     Failed(String),
 }
 
-/// 用显式字节容量读取 Win32 可变长度结构，允许数据在查询期间增长。
+/// Reads a variable-length Win32 structure with an explicit byte capacity, allowing the data to grow during the query.
 pub(super) fn read_buffer(
     command: &str,
     mut query: impl FnMut(&mut [u64]) -> BufferRead,

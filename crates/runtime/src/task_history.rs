@@ -8,13 +8,13 @@ pub use print_bridge_core::activity::{
     TaskHistoryEvent, TaskHistoryJob, TaskHistorySource, TaskHistoryStatus,
 };
 
-/// 本地任务历史 SQLite 存储。
+/// Local task history SQLite store.
 #[derive(Debug)]
 pub struct TaskHistoryStore {
     conn: Mutex<Connection>,
 }
 
-/// 写入任务历史时使用的新事件输入。
+/// New event input for writing the task history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTaskHistoryEvent<'a> {
     pub job_id: &'a str,
@@ -30,13 +30,13 @@ pub struct NewTaskHistoryEvent<'a> {
 }
 
 impl TaskHistoryStore {
-    /// 打开或创建磁盘上的任务历史数据库。
+    /// Opens or creates the task history database on disk.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
         Self::from_connection(conn)
     }
 
-    /// 打开仅用于测试或临时运行的内存任务历史数据库。
+    /// Opens an in-memory task history database for tests or temporary runs.
     pub fn open_in_memory() -> rusqlite::Result<Self> {
         Self::from_connection(Connection::open_in_memory()?)
     }
@@ -53,7 +53,7 @@ impl TaskHistoryStore {
         self.conn.lock().map_err(|_| rusqlite::Error::InvalidQuery)
     }
 
-    /// 记录任务状态事件，并同步更新任务摘要。
+    /// Records a task status event and updates the task summary with it.
     pub fn record_event(&self, event: &NewTaskHistoryEvent<'_>) -> rusqlite::Result<()> {
         let mut conn = self.lock_conn()?;
         let transaction = conn.transaction()?;
@@ -109,7 +109,7 @@ impl TaskHistoryStore {
         transaction.commit()
     }
 
-    /// 按更新时间倒序读取最近任务摘要。
+    /// Reads the latest task summaries, newest first.
     pub fn recent_jobs(&self, limit: u32) -> rusqlite::Result<Vec<TaskHistoryJob>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
@@ -125,7 +125,7 @@ impl TaskHistoryStore {
         rows.collect()
     }
 
-    /// 读取指定任务的所有状态事件。
+    /// Reads all status events of a task.
     pub fn events_for_job(&self, job_id: &str) -> rusqlite::Result<Vec<TaskHistoryEvent>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
@@ -139,7 +139,7 @@ impl TaskHistoryStore {
         rows.collect()
     }
 
-    /// 清空本地任务历史。
+    /// Clears the local task history.
     pub fn clear(&self) -> rusqlite::Result<()> {
         let mut conn = self.lock_conn()?;
         let transaction = conn.transaction()?;

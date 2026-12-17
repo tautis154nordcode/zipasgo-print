@@ -8,15 +8,11 @@ use print_bridge_cli::{DoctorCheck, DoctorReport, DoctorStatus, ProductKind};
 
 use crate::{
     config::AgentConfig,
-    html::{
-        browser::{check_browser_launch, BrowserExecutable},
-        HtmlRenderError,
-    },
     office::{office_candidate_statuses, OfficeCandidateStatus, OfficeFormat},
     state::AgentState,
 };
 
-/// 执行不产生业务副作用的本地环境检查。
+/// Runs local environment checks without side effects.
 pub async fn run_doctor(
     state: &AgentState,
     listen_addr: SocketAddr,
@@ -29,7 +25,6 @@ pub async fn run_doctor(
         agent_check(listen_addr),
         port_check(&config, listen_addr),
         printer_check(state),
-        browser_check(check_browser_launch()),
     ];
     checks.extend(office_checks());
     if product == ProductKind::Headless {
@@ -122,7 +117,7 @@ fn port_check(config: &AgentConfig, addr: SocketAddr) -> DoctorCheck {
             None,
         );
     }
-    match TcpListener::bind(("0.0.0.0", config.service.port)) {
+    match TcpListener::bind(("127.0.0.1", config.service.port)) {
         Ok(listener) => {
             drop(listener);
             check(
@@ -167,25 +162,7 @@ fn printer_check(state: &AgentState) -> DoctorCheck {
     }
 }
 
-/// 把 HTML 打印使用的浏览器探测结果转换为诊断项。
-fn browser_check(result: Result<BrowserExecutable, HtmlRenderError>) -> DoctorCheck {
-    match result {
-        Ok(browser) => check(
-            "browser.available",
-            DoctorStatus::Pass,
-            format!("Executable found at {}.", browser.path.display()),
-            None,
-        ),
-        Err(error) => check(
-            "browser.available",
-            DoctorStatus::Warn,
-            error.to_string(),
-            Some("Install Chrome or Chromium for HTML printing."),
-        ),
-    }
-}
-
-/// 返回 DOCX、XLSX、PPTX 各自的被动 Office 转换器检查。
+/// Returns the passive Office converter checks for DOCX, XLSX and PPTX.
 fn office_checks() -> Vec<DoctorCheck> {
     [
         ("office.docx", OfficeFormat::Docx),
@@ -197,7 +174,7 @@ fn office_checks() -> Vec<DoctorCheck> {
     .collect()
 }
 
-/// 汇总一个 Office 格式的候选顺序和首个被动探测结果。
+/// Summarises the candidate order and first passive probe result of one Office format.
 fn office_check(code: &str, candidates: &[OfficeCandidateStatus]) -> DoctorCheck {
     let chain = candidates
         .iter()
@@ -299,22 +276,6 @@ fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::html::browser::{BrowserExecutable, BrowserKind};
-    use std::path::PathBuf;
-
-    #[test]
-    fn browser_check_reports_the_browser_selected_by_html_printing() {
-        let browser = BrowserExecutable {
-            kind: BrowserKind::Chrome,
-            path: PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-            label: "chrome",
-        };
-
-        let result = browser_check(Ok(browser));
-
-        assert_eq!(result.status, DoctorStatus::Pass);
-        assert!(result.message.contains("Google Chrome.app"));
-    }
 
     #[test]
     fn office_check_selects_first_detected_candidate_in_order() {

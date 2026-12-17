@@ -2,7 +2,6 @@ use crate::{
     config::AgentConfig,
     document::{detect_format, image_to_pdf, DocumentError, DocumentFormat},
     download::{download_to_temp, DownloadError},
-    html::{HtmlRenderError, HtmlRenderRequest, HtmlSource},
     logs::TaskLogEntry,
     office::{
         detect_office_format, office_format_from_supported, office_to_pdf, OfficeConvertError,
@@ -11,9 +10,7 @@ use crate::{
     printing::{
         paper_name, PaperInfo, PrintError, PrintOptions, PrintTrackingOutcome, RawPrintOptions,
     },
-    protocol::{
-        validate_html_file_url, EffectivePaper, JobStatus, SupportedFormat, DEFAULT_HTML_WAIT_MS,
-    },
+    protocol::{EffectivePaper, JobStatus, SupportedFormat},
     remote_store::{NewRemoteStatusEvent, RemoteReportStatus},
     state::AgentState,
     task_history::{NewTaskHistoryEvent, TaskHistorySource, TaskHistoryStatus},
@@ -23,11 +20,10 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 pub use print_bridge_core::queue::{QueueError, QueueState, QueuedJob};
 
-/// 转换为状态日志前的 worker 内部错误。
+/// Internal worker error before it becomes a status log entry.
 #[derive(Debug, Error)]
 enum ProcessJobError {
     #[error("printer not configured")]
@@ -53,26 +49,24 @@ enum ProcessJobError {
     Document(#[from] DocumentError),
     #[error("{0}")]
     OfficeConvert(#[from] OfficeConvertError),
-    #[error("HTML rendering failed: {0}")]
-    Html(#[from] HtmlRenderError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("print failed: {0}")]
     Print(#[from] PrintError),
 }
 
-/// 已规范化的可打印 PDF，以及产生它的 Office 转换器。
+/// Normalised printable PDF, and the Office converter that produced it.
 struct PreparedPdf {
     path: PathBuf,
     office_converter: Option<&'static str>,
 }
 
-/// 运行后台 worker 循环，等待并处理队列任务。
+/// Runs the background worker loop that waits for and processes queued tasks.
 pub async fn run_worker(state: AgentState) {
     run_worker_until(state, CancellationToken::new()).await;
 }
 
-/// 运行后台 worker，取消后不再接受新任务，并让当前任务完成。
+/// Runs the background worker; after cancellation it takes no new tasks and lets the current one finish.
 pub async fn run_worker_until(state: AgentState, shutdown: CancellationToken) {
     loop {
         if shutdown.is_cancelled() {
@@ -92,7 +86,7 @@ pub async fn run_worker_until(state: AgentState, shutdown: CancellationToken) {
     }
 }
 
-/// 处理一个队列任务，并在任务日志中记录成功或失败。
+/// Processes one queued task and records success or failure in the task log.
 pub async fn process_job(state: &AgentState, queued_job: QueuedJob) {
     push_log(state, &queued_job, JobStatus::Queued, "queued").await;
 
@@ -101,20 +95,12 @@ pub async fn process_job(state: &AgentState, queued_job: QueuedJob) {
     }
 }
 
-/// 解析配置、下载文件、执行打印，并清理下载文件。
+/// Resolves the settings, downloads the file, prints it and cleans up the download.
 async fn process_job_inner(
     state: &AgentState,
     queued_job: &QueuedJob,
 ) -> Result<(), ProcessJobError> {
     let config = state.config.read().await.clone();
-    if matches!(
-        queued_job.job.format,
-        SupportedFormat::Html | SupportedFormat::RawHtml
-    ) {
-        let options = resolve_print_options(queued_job, &config)?;
-        return print_html_job(state, queued_job, &options).await;
-    }
-
     if queued_job.job.format == SupportedFormat::Raw {
         let options = resolve_raw_print_options(queued_job, &config)?;
         return print_raw_job(state, queued_job, &options, &config).await;
@@ -132,7 +118,7 @@ async fn process_job_inner(
     result
 }
 
-/// 解码并提交 raw 打印指令，跳过下载和 PDF 规范化。
+/// Decodes and submits raw printer commands, skipping download and PDF normalisation.
 async fn print_raw_job(
     state: &AgentState,
     queued_job: &QueuedJob,
@@ -194,69 +180,7 @@ async fn print_raw_job(
     Ok(())
 }
 
-/// 渲染 HTML 作业为临时 PDF，并复用现有 PDF 提交和状态追踪流程。
-async fn print_html_job(
-    state: &AgentState,
-    queued_job: &QueuedJob,
-    options: &PrintOptions,
-) -> Result<(), ProcessJobError> {
-    let source = match queued_job.job.format {
-        SupportedFormat::Html => {
-            let file_url = queued_job.job.file_url.as_deref().ok_or_else(|| {
-                ProcessJobError::InvalidMessage("html job requires file_url".to_string())
-            })?;
-            HtmlSource::Url(validate_html_file_url(file_url).map_err(|error| {
-                ProcessJobError::InvalidMessage(format!("invalid html file_url: {error}"))
-            })?)
-        }
-        SupportedFormat::RawHtml => {
-            HtmlSource::Inline(queued_job.job.html.clone().ok_or_else(|| {
-                ProcessJobError::InvalidMessage("raw-html job requires html".to_string())
-            })?)
-        }
-        _ => return Err(ProcessJobError::UnsupportedFormat),
-    };
-    let output_path =
-        std::env::temp_dir().join(format!("print-bridge-html-{}.pdf", Uuid::new_v4()));
-    let request = HtmlRenderRequest {
-        source,
-        allowed_loopback_origin: queued_job
-            .html_local_origin
-            .as_deref()
-            .and_then(|origin| url::Url::parse(origin).ok()),
-        paper: queued_job.job.paper.clone().unwrap_or(EffectivePaper {
-            width_mm: options.paper.width_mm,
-            height_mm: options.paper.height_mm,
-        }),
-        wait_ms: queued_job.job.wait_ms.unwrap_or(DEFAULT_HTML_WAIT_MS),
-        output_path: output_path.clone(),
-    };
-
-    let render_result = state.html_renderer.render(request).await;
-    let rendered = match render_result {
-        Ok(rendered) => rendered,
-        Err(error) => {
-            cleanup_file(&output_path).await;
-            return Err(error.into());
-        }
-    };
-    push_log_with_metadata(
-        state,
-        queued_job,
-        JobStatus::Printing,
-        &format!("rendering html with {}", rendered.renderer),
-        Some(options),
-    )
-    .await;
-    let result = submit_pdf_and_track(state, queued_job, options, &rendered.output_path).await;
-    cleanup_file(&rendered.output_path).await;
-    if rendered.output_path != output_path {
-        cleanup_file(&output_path).await;
-    }
-    result
-}
-
-/// 必要时转换下载文件，并提交给打印后端。
+/// Converts the downloaded file when needed and submits it to the print backend.
 async fn print_downloaded_file(
     state: &AgentState,
     queued_job: &QueuedJob,
@@ -279,7 +203,7 @@ async fn print_downloaded_file(
 
     let result = submit_pdf_and_track(state, queued_job, options, &printable.path).await;
 
-    // 转换后的图片会生成第二个临时 PDF，原始 PDF 则复用下载路径。
+    // A converted image produces a second temp PDF; an original PDF reuses the download path.
     if printable.path != downloaded_path {
         cleanup_file(&printable.path).await;
     }
@@ -287,7 +211,7 @@ async fn print_downloaded_file(
     result
 }
 
-/// 把 PDF 提交给系统打印队列，并复用既有状态追踪和历史记录逻辑。
+/// Submits the PDF to the system print queue, reusing the existing status tracking and history.
 async fn submit_pdf_and_track(
     state: &AgentState,
     queued_job: &QueuedJob,
@@ -339,7 +263,7 @@ async fn submit_pdf_and_track(
     Ok(())
 }
 
-/// 解析队列任务的打印机、纸张和份数设置。
+/// Resolves the printer, paper and copies of a queued task.
 fn resolve_print_options(
     queued_job: &QueuedJob,
     config: &AgentConfig,
@@ -347,7 +271,7 @@ fn resolve_print_options(
     resolve_file_print_options(queued_job, config)
 }
 
-/// 解析文件类打印任务的打印机、纸张和份数设置。
+/// Resolves the printer, paper and copies of a file print task.
 fn resolve_file_print_options(
     queued_job: &QueuedJob,
     config: &AgentConfig,
@@ -369,10 +293,12 @@ fn resolve_file_print_options(
         printer_name,
         paper: paper_info_from_effective(&paper),
         copies,
+        scaling: queued_job.job.scaling,
+        pages: queued_job.job.pages.clone(),
     })
 }
 
-/// 解析 raw 打印任务的打印机设置。
+/// Resolves the printer of a raw print task.
 fn resolve_raw_print_options(
     queued_job: &QueuedJob,
     config: &AgentConfig,
@@ -394,7 +320,7 @@ fn resolve_printer_name(
         .ok_or(ProcessJobError::PrinterNotConfigured)
 }
 
-/// 确保下载文档是可打印 PDF，并与请求格式一致。
+/// Makes sure the downloaded document is a printable PDF matching the requested format.
 async fn prepare_printable_pdf(
     downloaded_path: &Path,
     expected_format: SupportedFormat,
@@ -450,7 +376,7 @@ async fn prepare_printable_pdf(
     }
 }
 
-/// 为无扩展名的已下载 PDF 提供 .pdf 路径，适配需要扩展名的打印工具。
+/// Gives a downloaded PDF without extension a .pdf path, for print tools that need one.
 async fn normalize_pdf_path(downloaded_path: &Path) -> Result<PathBuf, ProcessJobError> {
     if downloaded_path
         .extension()
@@ -465,7 +391,7 @@ async fn normalize_pdf_path(downloaded_path: &Path) -> Result<PathBuf, ProcessJo
     Ok(output_path)
 }
 
-/// 检查任务声明格式是否与检测到的文档字节一致。
+/// Checks that the task's declared format matches the detected document bytes.
 fn format_matches(expected: SupportedFormat, actual: DocumentFormat) -> bool {
     matches!(
         (expected, actual),
@@ -482,7 +408,7 @@ fn format_matches(expected: SupportedFormat, actual: DocumentFormat) -> bool {
     )
 }
 
-/// 返回请求格式在协议中的拼写。
+/// Returns how the requested format is spelled in the protocol.
 fn supported_format_name(format: SupportedFormat) -> &'static str {
     match format {
         SupportedFormat::Pdf => "pdf",
@@ -494,12 +420,10 @@ fn supported_format_name(format: SupportedFormat) -> &'static str {
         SupportedFormat::Xlsx => "xlsx",
         SupportedFormat::Pptx => "pptx",
         SupportedFormat::Raw => "raw",
-        SupportedFormat::Html => "html",
-        SupportedFormat::RawHtml => "raw-html",
     }
 }
 
-/// 返回格式不匹配错误中使用的检测格式名称。
+/// Returns the detected format name used in format mismatch errors.
 fn document_format_name(format: DocumentFormat) -> &'static str {
     match format {
         DocumentFormat::Pdf => "pdf",
@@ -516,7 +440,7 @@ fn office_format_name(format: OfficeFormat) -> &'static str {
     }
 }
 
-/// 把协议中的纸张尺寸转换为打印后端使用的纸张结构。
+/// Converts the protocol paper size into the paper structure the print backend uses.
 fn paper_info_from_effective(paper: &EffectivePaper) -> PaperInfo {
     PaperInfo {
         id: format!(
@@ -530,7 +454,7 @@ fn paper_info_from_effective(paper: &EffectivePaper) -> PaperInfo {
     }
 }
 
-/// 格式化纸张尺寸，去掉不必要的小数尾零。
+/// Formats a paper size without unnecessary trailing zeros.
 fn format_paper_dimension(value: f64) -> String {
     if value.fract().abs() < f64::EPSILON {
         format!("{value:.0}")
@@ -542,12 +466,12 @@ fn format_paper_dimension(value: f64) -> String {
     }
 }
 
-/// 删除临时文件，并忽略清理失败。
+/// Deletes a temp file, ignoring cleanup failures.
 async fn cleanup_file(path: &Path) {
     let _ = tokio::fs::remove_file(path).await;
 }
 
-/// 保存任务日志记录，并广播给已订阅的 WebSocket 客户端。
+/// Saves a task log entry and broadcasts it to subscribed WebSocket clients.
 async fn push_log(state: &AgentState, queued_job: &QueuedJob, status: JobStatus, message: &str) {
     push_log_with_metadata(state, queued_job, status, message, None).await;
 }
@@ -768,10 +692,6 @@ mod worker_tests {
     use super::{process_job, resolve_print_options, ProcessJobError, QueuedJob};
     use crate::{
         config::{AgentConfig, PrintingConfig},
-        html::{
-            HtmlRenderError, HtmlRenderFuture, HtmlRenderRequest, HtmlRenderResult, HtmlRenderer,
-            HtmlSource,
-        },
         printing::{
             PaperInfo, PrintBackend, PrintOptions, PrintResult, PrintSubmission,
             PrintTrackingOutcome, PrinterInfo, RawPrintOptions,
@@ -872,162 +792,6 @@ mod worker_tests {
     }
 
     #[tokio::test]
-    async fn process_html_url_renders_then_submits_pdf_and_cleans_up() {
-        let renderer = FakeHtmlRenderer::default();
-        let render_calls = renderer.calls.clone();
-        let backend = MockPrintBackend::default();
-        let print_calls = backend.calls.clone();
-        let state = AgentState::with_printing_and_html_renderer(
-            config_with_defaults(Some(default_paper())),
-            Box::new(backend),
-            Arc::new(renderer),
-        );
-        let mut queued = queued_job(job_with(
-            "html-url-job",
-            SupportedFormat::Html,
-            "http://127.0.0.1:6688/label",
-            3,
-            None,
-        ));
-        queued.html_local_origin = Some("http://127.0.0.1:6688".to_string());
-
-        process_job(&state, queued).await;
-
-        {
-            let requests = render_calls.lock().unwrap();
-            assert_eq!(requests.len(), 1);
-            assert!(matches!(requests[0].source, HtmlSource::Url(_)));
-            assert_eq!(
-                requests[0]
-                    .allowed_loopback_origin
-                    .as_ref()
-                    .map(url::Url::as_str),
-                Some("http://127.0.0.1:6688/")
-            );
-            assert_eq!(requests[0].wait_ms, crate::protocol::DEFAULT_HTML_WAIT_MS);
-            assert_eq!(requests[0].paper, default_paper());
-            assert!(!requests[0].output_path.exists());
-        }
-
-        {
-            let calls = print_calls.lock().unwrap();
-            assert_eq!(calls.len(), 1);
-            assert_eq!(calls[0].options.copies, 3);
-            assert_eq!(calls[0].options.paper.width_mm, 80.0);
-            assert!(calls[0].path_bytes.starts_with(b"%PDF-"));
-            assert!(!calls[0].path.exists());
-        }
-
-        let logs = state.logs.lock().await.recent();
-        assert!(logs
-            .iter()
-            .any(|entry| entry.message == "rendering html with fake-html"));
-        assert!(logs
-            .iter()
-            .any(|entry| entry.status == JobStatus::Submitted));
-    }
-
-    #[tokio::test]
-    async fn process_raw_html_uses_inline_source_and_wait_override() {
-        let renderer = FakeHtmlRenderer::default();
-        let render_calls = renderer.calls.clone();
-        let backend = MockPrintBackend::default();
-        let print_calls = backend.calls.clone();
-        let state = AgentState::with_printing_and_html_renderer(
-            config_with_defaults(Some(default_paper())),
-            Box::new(backend),
-            Arc::new(renderer),
-        );
-        let mut job = job_with("raw-html-job", SupportedFormat::RawHtml, "", 2, None);
-        job.file_url = None;
-        job.html = Some("<h1>Label</h1>".to_string());
-        job.wait_ms = Some(2_400);
-
-        process_job(&state, queued_job(job)).await;
-
-        let requests = render_calls.lock().unwrap();
-        assert_eq!(requests.len(), 1);
-        assert!(matches!(
-            &requests[0].source,
-            HtmlSource::Inline(html) if html == "<h1>Label</h1>"
-        ));
-        assert_eq!(requests[0].wait_ms, 2_400);
-        drop(requests);
-        assert_eq!(print_calls.lock().unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn process_html_render_failure_cleans_up_pdf_and_logs_failure() {
-        let renderer = FakeHtmlRenderer {
-            fail_after_write: true,
-            ..FakeHtmlRenderer::default()
-        };
-        let render_calls = renderer.calls.clone();
-        let backend = MockPrintBackend::default();
-        let print_calls = backend.calls.clone();
-        let state = AgentState::with_printing_and_html_renderer(
-            config_with_defaults(Some(default_paper())),
-            Box::new(backend),
-            Arc::new(renderer),
-        );
-        let queued = queued_job(job_with(
-            "html-render-failure",
-            SupportedFormat::Html,
-            "https://example.com/fails",
-            1,
-            None,
-        ));
-
-        process_job(&state, queued).await;
-
-        {
-            let requests = render_calls.lock().unwrap();
-            assert_eq!(requests.len(), 1);
-            assert!(!requests[0].output_path.exists());
-        }
-        assert!(print_calls.lock().unwrap().is_empty());
-        let logs = state.logs.lock().await.recent();
-        assert!(logs.iter().any(|entry| {
-            entry.status == JobStatus::Failed && entry.message.contains("fake render failed")
-        }));
-    }
-
-    #[tokio::test]
-    async fn process_html_submission_failure_cleans_up_pdf() {
-        let renderer = FakeHtmlRenderer::default();
-        let render_calls = renderer.calls.clone();
-        let backend = MockPrintBackend {
-            print_error: true,
-            ..MockPrintBackend::default()
-        };
-        let state = AgentState::with_printing_and_html_renderer(
-            config_with_defaults(Some(default_paper())),
-            Box::new(backend),
-            Arc::new(renderer),
-        );
-        let queued = queued_job(job_with(
-            "html-submission-failure",
-            SupportedFormat::Html,
-            "https://example.com/submit-fails",
-            1,
-            None,
-        ));
-
-        process_job(&state, queued).await;
-
-        {
-            let requests = render_calls.lock().unwrap();
-            assert_eq!(requests.len(), 1);
-            assert!(!requests[0].output_path.exists());
-        }
-        let logs = state.logs.lock().await.recent();
-        assert!(logs.iter().any(|entry| {
-            entry.status == JobStatus::Failed
-                && entry.message.contains("fake print submission failed")
-        }));
-    }
-
-    #[tokio::test]
     async fn process_job_logs_failed_without_panicking_when_printer_or_paper_is_missing() {
         let mut missing_printer_config = AgentConfig::default();
         missing_printer_config.printing.default_paper = Some(EffectivePaper {
@@ -1103,7 +867,6 @@ mod worker_tests {
                 1,
                 None,
             ),
-            html_local_origin: None,
             remote: true,
         };
 
@@ -1513,7 +1276,6 @@ mod worker_tests {
             request_id: "request-1".to_string(),
             batch_id: None,
             job,
-            html_local_origin: None,
             remote: false,
         }
     }
@@ -1531,10 +1293,10 @@ mod worker_tests {
             printer_name: None,
             file_url: Some(file_url.to_string()),
             data_base64: None,
-            html: None,
-            wait_ms: None,
             copies: Some(copies),
             paper,
+            scaling: Default::default(),
+            pages: None,
         }
     }
 
@@ -1545,36 +1307,10 @@ mod worker_tests {
             printer_name: None,
             file_url: None,
             data_base64: Some(data_base64.to_string()),
-            html: None,
-            wait_ms: None,
             copies: None,
             paper: None,
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeHtmlRenderer {
-        calls: Arc<Mutex<Vec<HtmlRenderRequest>>>,
-        fail_after_write: bool,
-    }
-
-    impl HtmlRenderer for FakeHtmlRenderer {
-        fn render(&self, request: HtmlRenderRequest) -> HtmlRenderFuture {
-            let calls = self.calls.clone();
-            let fail_after_write = self.fail_after_write;
-            Box::pin(async move {
-                calls.lock().unwrap().push(request.clone());
-                fs::write(&request.output_path, b"%PDF-1.7\n%%EOF")?;
-                if fail_after_write {
-                    return Err(HtmlRenderError::Navigation {
-                        message: "fake render failed".to_string(),
-                    });
-                }
-                Ok(HtmlRenderResult {
-                    renderer: "fake-html",
-                    output_path: request.output_path,
-                })
-            })
+            scaling: Default::default(),
+            pages: None,
         }
     }
 

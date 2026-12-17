@@ -2,10 +2,10 @@ use std::collections::VecDeque;
 
 pub use print_bridge_core::activity::TaskLogEntry;
 
-/// 内存任务日志默认保留条数。
+/// Default number of in-memory task log entries kept.
 pub const DEFAULT_LOG_CAPACITY: usize = 500;
 
-/// 固定容量的内存日志存储，只保留最近任务记录。
+/// Fixed-capacity in-memory log store that keeps only the latest task records.
 #[derive(Debug, Clone)]
 pub struct LogStore {
     capacity: usize,
@@ -13,14 +13,14 @@ pub struct LogStore {
 }
 
 impl Default for LogStore {
-    /// 使用默认容量创建日志存储。
+    /// Creates the log store with the default capacity.
     fn default() -> Self {
         Self::with_capacity(DEFAULT_LOG_CAPACITY)
     }
 }
 
 impl LogStore {
-    /// 使用指定最大条数创建日志存储。
+    /// Creates the log store with the given maximum number of entries.
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             capacity,
@@ -28,7 +28,7 @@ impl LogStore {
         }
     }
 
-    /// 添加日志记录，并在超出容量时丢弃最旧记录。
+    /// Adds a log entry and drops the oldest one when over capacity.
     pub fn push(&mut self, entry: TaskLogEntry) {
         self.entries.push_back(entry);
 
@@ -37,12 +37,12 @@ impl LogStore {
         }
     }
 
-    /// 按从旧到新的顺序返回日志记录。
+    /// Returns the log entries from oldest to newest.
     pub fn recent(&self) -> Vec<TaskLogEntry> {
         self.entries.iter().cloned().collect()
     }
 
-    /// 清空当前保留的内存日志。
+    /// Clears the in-memory log entries.
     pub fn clear(&mut self) {
         self.entries.clear();
     }

@@ -1,4 +1,4 @@
-// 防止 Windows release 版本额外弹出控制台窗口，请勿删除！！
+// Prevents an extra console window in Windows release builds. Do not remove!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
@@ -21,7 +21,7 @@ fn is_cli_command(command: Option<&str>) -> bool {
     command.is_some()
 }
 
-/// 根据调用名和首个参数判断是否应进入 CLI。
+/// Decides from the invoked name and the first argument whether to run the CLI.
 #[cfg(not(target_os = "windows"))]
 fn should_run_cli(program: Option<&str>, command: Option<&str>) -> bool {
     is_cli_command(command)

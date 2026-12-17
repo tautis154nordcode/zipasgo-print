@@ -16,7 +16,7 @@ jobs:
           version: 11.7.0
       - uses: actions/setup-node@v5
         with:
-          node-version: lts/*
+          node-version: 24
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -100,7 +100,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: lts/*
+          node-version: 24
           cache: pnpm
 
       - name: Install Rust stable
@@ -132,6 +132,8 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
           tagName: zipasgo-print-v${{ steps.release_version.outputs.version }}
@@ -140,7 +142,8 @@ jobs:
           releaseDraft: true
           prerelease: ${{ steps.release_version.outputs.prerelease }}
           args: ${{ matrix.args }}
-          uploadUpdaterJson: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
 
   publish-release:
     needs: [prepare-release, publish-tauri]
@@ -148,7 +151,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - name: Publish the release once every installer is uploaded
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${{ needs.prepare-release.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Point the update file at the published installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/patch-updater-json.mjs "${{ needs.prepare-release.outputs.tag }}"

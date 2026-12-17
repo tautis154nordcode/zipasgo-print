@@ -12,22 +12,22 @@ import type {
   TaskLogEntry,
 } from '@/types';
 
-/** 通过 Tauri 读取已持久化的 Agent 配置。 */
+/** Reads the persisted agent configuration through Tauri. */
 export function getConfig(): Promise<AgentConfig> {
   return invoke<AgentConfig>('get_config');
 }
 
-/** 运行与 CLI 共用的 Desktop 只读环境检测。 */
+/** Runs the desktop read-only environment checks shared with the CLI. */
 export function runDoctor(): Promise<DoctorReport> {
   return invoke<DoctorReport>('run_doctor');
 }
 
-/** 通过 Tauri 保存 Agent 配置。 */
+/** Saves the agent configuration through Tauri. */
 export function saveConfig(config: AgentConfig): Promise<AgentConfig> {
   return invoke<AgentConfig>('save_config', { config });
 }
 
-/** 导出加密配置文件。 */
+/** Exports an encrypted configuration file. */
 export function exportConfigFile(
   path: string,
   password: string,
@@ -36,12 +36,12 @@ export function exportConfigFile(
   return invoke<void>('export_config_file', { path, password, options });
 }
 
-/** 预览加密配置文件导入后的变更。 */
+/** Previews the changes an encrypted configuration file would import. */
 export function previewConfigImport(path: string, password: string): Promise<ImportPreview> {
   return invoke<ImportPreview>('preview_config_import', { path, password });
 }
 
-/** 导入加密配置文件并返回保存后的 Agent 配置。 */
+/** Imports an encrypted configuration file and returns the saved agent configuration. */
 export function importConfigFile(
   path: string,
   password: string,
@@ -50,12 +50,12 @@ export function importConfigFile(
   return invoke<AgentConfig>('import_config_file', { path, password, expectedFileHash });
 }
 
-/** 使用当前远程任务配置执行连接测试。 */
+/** Runs a connection test with the current remote task configuration. */
 export function testRemoteConnection(config: AgentConfig): Promise<void> {
   return invoke<void>('test_remote_connection', { config });
 }
 
-/** 读取当前桌面应用是否为 debug 构建。 */
+/** Reads whether the running desktop app is a debug build. */
 export function isDebugBuild(): Promise<boolean> {
   return invoke<boolean>('is_debug_build');
 }
@@ -72,37 +72,37 @@ export function uninstallCliIntegration(): Promise<CliIntegrationStatus> {
   return invoke<CliIntegrationStatus>('uninstall_cli_integration');
 }
 
-/** 读取本地 Agent 保留的最近任务日志。 */
+/** Reads the recent task logs kept by the local agent. */
 export function getLogs(): Promise<TaskLogEntry[]> {
   return invoke<TaskLogEntry[]>('get_logs');
 }
 
-/** 读取最近任务历史。 */
+/** Reads the recent task history. */
 export function getTaskHistory(): Promise<TaskHistoryJob[]> {
   return invoke<TaskHistoryJob[]>('get_task_history');
 }
 
-/** 读取指定任务的历史事件。 */
+/** Reads the history events of a task. */
 export function getTaskHistoryEvents(jobId: string): Promise<TaskHistoryEvent[]> {
   return invoke<TaskHistoryEvent[]>('get_task_history_events', { jobId });
 }
 
-/** 清空本地任务历史。 */
+/** Clears the local task history. */
 export function clearTaskHistory(): Promise<void> {
   return invoke<void>('clear_task_history');
 }
 
-/** 通过共享命令服务读取打印机列表。 */
+/** Reads the printer list through the shared command service. */
 export function fetchPrinters(): Promise<PrinterInfo[]> {
   return invoke<PrinterInfo[]>('list_printers');
 }
 
-/** 通过共享命令服务读取指定打印机的纸张尺寸。 */
+/** Reads the paper sizes of a printer through the shared command service. */
 export function fetchPapers(printerName: string): Promise<PaperInfo[]> {
   return invoke<PaperInfo[]>('list_papers', { printerName });
 }
 
-/** 使用当前默认打印设置提交一张测试校准页。 */
+/** Submits a calibration test page with the current default print settings. */
 export function printTestPage(config: AgentConfig): Promise<void> {
   return invoke<void>('print_test', { config });
 }

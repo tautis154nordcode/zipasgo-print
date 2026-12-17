@@ -1,6 +1,6 @@
 use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
 
-/// Headless 产品入口参数。
+/// Headless product entry arguments.
 #[derive(Debug, Parser)]
 #[command(name = "print-bridge", about = "PrintBridge headless Agent")]
 pub struct ServerArgs {
@@ -8,15 +8,15 @@ pub struct ServerArgs {
     pub command: Option<ServerCommand>,
 }
 
-/// 只有 headless 产品提供的进程命令。
+/// Process commands only the headless product provides.
 #[derive(Debug, Subcommand)]
 pub enum ServerCommand {
-    /// 前台运行 PrintBridge Agent。
+    /// Runs the PrintBridge agent in the foreground.
     Serve,
 }
 
 impl ServerArgs {
-    /// 解析可测试参数，并在无子命令时生成帮助。
+    /// Parses testable arguments and prints help when no subcommand is given.
     pub fn try_parse_product_from<I, T>(args: I) -> Result<Self, clap::Error>
     where
         I: IntoIterator<Item = T>,

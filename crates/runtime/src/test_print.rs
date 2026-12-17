@@ -1,14 +1,14 @@
 use crate::{
     config::AgentConfig,
     document::{calibration_page_to_pdf, DocumentError},
-    printing::{paper_name, PaperInfo, PrintError, PrintOptions},
+    printing::{paper_name, PaperInfo, PrintError, PrintOptions, PrintScaling},
     protocol::EffectivePaper,
     state::AgentState,
 };
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-/// 测试打印校准页时可能返回的错误。
+/// Errors that can occur when printing the calibration test page.
 #[derive(Debug, Error)]
 pub enum TestPrintError {
     #[error("printer not configured")]
@@ -21,13 +21,13 @@ pub enum TestPrintError {
     Print(#[from] PrintError),
 }
 
-/// 使用当前默认打印设置生成并提交一张标签校准页。
+/// Generates and submits a label calibration page with the current default print settings.
 pub async fn print_calibration_page(state: &AgentState) -> Result<(), TestPrintError> {
     let config = state.config.read().await.clone();
     print_calibration_page_with_config(state, config).await
 }
 
-/// 使用指定配置生成并提交一张标签校准页，不持久化配置。
+/// Generates and submits a label calibration page with the given configuration, without persisting it.
 pub async fn print_calibration_page_with_config(
     state: &AgentState,
     config: AgentConfig,
@@ -59,6 +59,8 @@ async fn print_calibration_page_inner(
         printer_name,
         paper: paper_info_from_effective(&paper),
         copies: 1,
+        scaling: PrintScaling::default(),
+        pages: None,
     };
     let _print_guard = state.print_lock.lock().await;
     state.printing.print_pdf(path, &options)?;

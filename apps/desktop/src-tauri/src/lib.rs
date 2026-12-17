@@ -1,6 +1,6 @@
 pub use print_bridge_runtime::{
-    agent_guard, document, download, html, logs, office, printing, queue, remote_client,
-    remote_store, remote_worker, server, state, task_history, test_print,
+    agent_guard, document, download, logs, office, printing, queue, remote_client, remote_store,
+    remote_worker, server, state, task_history, test_print,
 };
 pub mod cli;
 pub mod cli_integration;
@@ -41,7 +41,7 @@ const fn should_show_main_window_on_reopen(has_visible_windows: bool) -> bool {
     !has_visible_windows
 }
 
-/// 原生 WebView fallback 已因无法统一证明其资源隔离而禁用。
+/// The native WebView fallback is disabled because its resource isolation cannot be proven on every platform.
 #[cfg(test)]
 const fn uses_gui_webview_fallback(mode: RuntimeMode, platform: RuntimePlatform) -> bool {
     let _ = (mode, platform);
@@ -63,7 +63,7 @@ fn existing_agent_startup_error(status: agent_guard::AgentPortStatus) -> Option<
     }
 }
 
-/// 启动 Tauri 应用、本地服务和后台打印 worker。
+/// Starts the Tauri app, the local service and the background print worker.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -153,12 +153,12 @@ pub fn run() {
     });
 }
 
-/// 从当前进程参数运行 CLI，供独立二进制入口调用。
+/// Runs the CLI from the current process arguments, for the standalone binary entry point.
 pub fn run_cli_from_env() -> i32 {
     cli::run_cli_from_env()
 }
 
-/// 选择当前平台的打印后端，并在需要时注入打包资源。
+/// Picks the print backend for the current platform and injects bundled resources when needed.
 fn print_backend(app: &tauri::App) -> tauri::Result<Box<dyn printing::PrintBackend + Send + Sync>> {
     #[cfg(target_os = "windows")]
     {

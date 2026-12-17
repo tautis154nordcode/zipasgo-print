@@ -2,19 +2,19 @@ use std::io::{self, IsTerminal, Write};
 
 use crate::{CommandError, CommandErrorKind};
 
-/// CLI 密码输入与确认交互边界。
+/// Boundary for CLI password input and confirmation.
 pub trait CliInteraction: Send + Sync {
-    /// 读取不回显的密码。
+    /// Reads a password without echo.
     fn read_password(&self, prompt: &str) -> Result<String, CommandError>;
 
-    /// 请求用户确认。
+    /// Asks the user for confirmation.
     fn confirm(&self, prompt: &str) -> Result<bool, CommandError>;
 
-    /// 返回当前是否可进行交互。
+    /// Returns whether interaction is currently possible.
     fn is_interactive(&self) -> bool;
 }
 
-/// 使用当前终端输入输出的交互实现。
+/// Interaction implementation using the current terminal input and output.
 pub struct TerminalInteraction;
 
 impl CliInteraction for TerminalInteraction {

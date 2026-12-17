@@ -4,7 +4,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use print_bridge_core::{
     config::{AgentConfig, MAX_SERVICE_PORT, MIN_REMOTE_MAX_REPORT_RETRIES, MIN_SERVICE_PORT},
     ip_whitelist::{normalize_allowed_ips, validate_allowed_ip_entry, REQUIRED_LOOPBACK_IP},
-    protocol::{validate_origin, EffectivePaper},
+    protocol::EffectivePaper,
 };
 
 use crate::{
@@ -25,7 +25,7 @@ enum CliCommand {
     Config(ConfigArgs),
     Printer(PrinterArgs),
     Paper(PaperArgs),
-    Origin(OriginArgs),
+    Origin,
     Remote(RemoteArgs),
     Task(TaskArgs),
     Logs,
@@ -190,17 +190,6 @@ enum PaperCommand {
 }
 
 #[derive(Debug, Args)]
-struct OriginArgs {
-    #[command(subcommand)]
-    command: Option<OriginCommand>,
-}
-#[derive(Debug, Subcommand)]
-enum OriginCommand {
-    Add { origin: String },
-    Delete { origin: String },
-}
-
-#[derive(Debug, Args)]
 struct RemoteArgs {
     #[command(subcommand)]
     command: Option<RemoteCommand>,
@@ -236,7 +225,7 @@ pub struct CliOutput {
     pub exit_code: i32,
 }
 
-/// 在初始化运行时之前处理 Clap 的帮助和版本输出。
+/// Handles Clap help and version output before the runtime is initialised.
 pub fn cli_display_output_from<I, T>(args: I) -> Option<CliOutput>
 where
     I: IntoIterator<Item = T>,
@@ -259,7 +248,7 @@ where
     }
 }
 
-/// 解析并通过共享 CommandService 执行功能 CLI。
+/// Parses and runs the feature CLI through the shared CommandService.
 pub async fn run_cli_from<I, T>(
     args: I,
     service: Arc<CommandService>,
@@ -357,7 +346,7 @@ async fn execute(
         CliCommand::Config(args) => config(args, service, interaction).await,
         CliCommand::Printer(args) => printer(args, service).await,
         CliCommand::Paper(args) => paper(args, service).await,
-        CliCommand::Origin(args) => origin(args, service).await,
+        CliCommand::Origin => origin(service).await,
         CliCommand::Remote(args) => remote(args, service).await,
         CliCommand::Task(args) => task(args, service).await,
         CliCommand::Logs => result_json(service.execute(Command::GetLogs).await?),
@@ -585,7 +574,7 @@ async fn service_config(
                 ));
             }
             if port != config.service.port {
-                std::net::TcpListener::bind(("0.0.0.0", port))
+                std::net::TcpListener::bind(("127.0.0.1", port))
                     .map(drop)
                     .map_err(|_| {
                         CommandError::new(
@@ -692,25 +681,8 @@ async fn paper(args: PaperArgs, service: &CommandService) -> Result<String, Comm
     }
 }
 
-async fn origin(args: OriginArgs, service: &CommandService) -> Result<String, CommandError> {
-    let mut config = get_config(service).await?;
-    match args.command {
-        None => return json(&config.security.allowed_origins),
-        Some(OriginCommand::Add { origin }) => {
-            validate_origin(&origin).map_err(|error| {
-                CommandError::new(CommandErrorKind::InvalidInput, error.to_string())
-            })?;
-            if !config.security.allowed_origins.contains(&origin) {
-                config.security.allowed_origins.push(origin);
-            }
-        }
-        Some(OriginCommand::Delete { origin }) => config
-            .security
-            .allowed_origins
-            .retain(|item| item != &origin),
-    }
-    save_config(service, config).await?;
-    Ok("allowed origins updated\n".into())
+async fn origin(service: &CommandService) -> Result<String, CommandError> {
+    json(&get_config(service).await?.security.allowed_origins)
 }
 
 async fn remote(args: RemoteArgs, service: &CommandService) -> Result<String, CommandError> {

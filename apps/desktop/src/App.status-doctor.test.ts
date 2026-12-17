@@ -120,7 +120,9 @@ describe('App status Doctor integration', () => {
 
     wrapper.getComponent(StatusDoctorSheetStub).vm.$emit('status-change', true);
     await nextTick();
-    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('Needs attention');
+    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain(
+      'Needs attention',
+    );
     expect(wrapper.getComponent(BadgeStub).props('variant')).toBe('destructive');
   });
 
@@ -133,6 +135,8 @@ describe('App status Doctor integration', () => {
     sheet.vm.$emit('status-change', false);
     await nextTick();
 
-    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain('Needs attention');
+    expect(wrapper.get('[data-testid="status-doctor-trigger"]').text()).toContain(
+      'Needs attention',
+    );
   });
 });

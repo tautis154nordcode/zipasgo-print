@@ -1,14 +1,13 @@
-use crate::printing::{PaperInfo, PrinterInfo, PrinterMediaTypeInfo, PrinterTrayInfo};
+use crate::printing::{
+    PaperInfo, PrintScaling, PrinterInfo, PrinterMediaTypeInfo, PrinterTrayInfo,
+};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 use thiserror::Error;
 use url::Url;
 
-pub const DEFAULT_HTML_WAIT_MS: u64 = 1_000;
-pub const MAX_HTML_WAIT_MS: u64 = 30_000;
-
-/// 浏览器侧打印任务可提交的文件格式。
+/// File formats a browser print task may submit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SupportedFormat {
@@ -21,17 +20,14 @@ pub enum SupportedFormat {
     Xlsx,
     Pptx,
     Raw,
-    Html,
-    #[serde(rename = "raw-html")]
-    RawHtml,
 }
 
-/// 字符串无法解析为支持格式时返回的错误。
+/// Error returned when a string is not a supported format.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseSupportedFormatError;
 
 impl fmt::Display for ParseSupportedFormatError {
-    /// 写入稳定的可读解析错误。
+    /// Writes a stable, readable parse error.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("unsupported file format")
     }
@@ -42,7 +38,7 @@ impl std::error::Error for ParseSupportedFormatError {}
 impl FromStr for SupportedFormat {
     type Err = ParseSupportedFormatError;
 
-    /// 解析浏览器 SDK 使用的小写传输格式名称。
+    /// Parses the lowercase transport format name used by the browser SDK.
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "pdf" => Ok(Self::Pdf),
@@ -54,14 +50,12 @@ impl FromStr for SupportedFormat {
             "xlsx" => Ok(Self::Xlsx),
             "pptx" => Ok(Self::Pptx),
             "raw" => Ok(Self::Raw),
-            "html" => Ok(Self::Html),
-            "raw-html" => Ok(Self::RawHtml),
             _ => Err(ParseSupportedFormatError),
         }
     }
 }
 
-/// 浏览器 Origin、文件 URL 和纸张尺寸的校验错误。
+/// Validation errors for browser origins, file URLs and paper sizes.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ProtocolError {
     #[error("invalid origin")]
@@ -76,7 +70,7 @@ pub enum ProtocolError {
     InvalidPaperDimensions,
 }
 
-/// 单个打印任务字段组合不符合协议时返回的错误。
+/// Error returned when the fields of one print task do not fit the protocol.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum JobValidationError {
     #[error("raw job requires data_base64")]
@@ -95,27 +89,11 @@ pub enum JobValidationError {
     InvalidRawData,
     #[error("file too large")]
     FileTooLarge,
-    #[error("html job requires file_url")]
-    MissingHtmlFileUrl,
-    #[error("html job file_url must be an absolute http or https url")]
-    InvalidHtmlFileUrl,
-    #[error("html job does not accept inline html")]
-    HtmlInlineNotAllowed,
-    #[error("raw-html job requires html")]
-    MissingRawHtml,
-    #[error("raw-html job does not accept file_url")]
-    RawHtmlFileUrlNotAllowed,
-    #[error("html jobs do not accept data_base64")]
-    HtmlDataBase64NotAllowed,
-    #[error("non-html job does not accept html")]
-    NonHtmlHtmlNotAllowed,
-    #[error("non-html job does not accept wait_ms")]
-    NonHtmlWaitNotAllowed,
-    #[error("html wait_ms must be between 0 and 30000")]
-    HtmlWaitOutOfRange,
+    #[error("invalid pages")]
+    InvalidPages,
 }
 
-/// 任务和配置合并后的纸张尺寸。
+/// Paper size after merging the task and the configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EffectivePaper {
     pub width_mm: f64,
@@ -123,7 +101,7 @@ pub struct EffectivePaper {
 }
 
 impl EffectivePaper {
-    /// 确保纸张宽高都为正数。
+    /// Makes sure the paper width and height are positive.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         if self.width_mm > 0.0 && self.height_mm > 0.0 {
             Ok(())
@@ -133,7 +111,7 @@ impl EffectivePaper {
     }
 }
 
-/// 从浏览器客户端收到的单个打印任务。
+/// A single print task received from a browser client.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrintJobInput {
     pub job_id: String,
@@ -145,17 +123,17 @@ pub struct PrintJobInput {
     #[serde(default)]
     pub data_base64: Option<String>,
     #[serde(default)]
-    pub html: Option<String>,
-    #[serde(default)]
-    pub wait_ms: Option<u64>,
-    #[serde(default)]
     pub copies: Option<u16>,
     #[serde(default)]
     pub paper: Option<EffectivePaper>,
+    #[serde(default)]
+    pub scaling: PrintScaling,
+    #[serde(default)]
+    pub pages: Option<String>,
 }
 
 impl PrintJobInput {
-    /// 校验任务字段组合是否可被接收进入队列。
+    /// Validates that the task's field combination can be accepted into the queue.
     pub fn validate_for_acceptance(&self, max_file_size_mb: u64) -> Result<(), JobValidationError> {
         match self.format {
             SupportedFormat::Raw => self.validate_raw(max_file_size_mb),
@@ -167,8 +145,6 @@ impl PrintJobInput {
             | SupportedFormat::Docx
             | SupportedFormat::Xlsx
             | SupportedFormat::Pptx => self.validate_file_job(),
-            SupportedFormat::Html => self.validate_html_file_job(),
-            SupportedFormat::RawHtml => self.validate_raw_html(max_file_size_mb),
         }
     }
 
@@ -182,7 +158,6 @@ impl PrintJobInput {
         if self.copies.is_some() {
             return Err(JobValidationError::RawCopiesNotAllowed);
         }
-        self.validate_non_html_fields()?;
 
         let data_base64 = self
             .data_base64
@@ -212,72 +187,28 @@ impl PrintJobInput {
         if self.data_base64.is_some() {
             return Err(JobValidationError::FileRawDataNotAllowed);
         }
-        self.validate_non_html_fields()?;
-
-        Ok(())
-    }
-
-    /// 校验仅 HTML 作业才能携带的字段未出现在其他格式中。
-    fn validate_non_html_fields(&self) -> Result<(), JobValidationError> {
-        if self.html.is_some() {
-            return Err(JobValidationError::NonHtmlHtmlNotAllowed);
-        }
-        if self.wait_ms.is_some() {
-            return Err(JobValidationError::NonHtmlWaitNotAllowed);
-        }
-
-        Ok(())
-    }
-
-    /// 校验通过 URL 访问的 HTML 作业字段组合。
-    fn validate_html_file_job(&self) -> Result<(), JobValidationError> {
-        let file_url = self
-            .file_url
+        // Goes into the print command, so nothing but page numbers may pass.
+        if self
+            .pages
             .as_deref()
-            .filter(|value| !value.is_empty())
-            .ok_or(JobValidationError::MissingHtmlFileUrl)?;
-        validate_html_file_url(file_url).map_err(|_| JobValidationError::InvalidHtmlFileUrl)?;
-        if self.html.is_some() {
-            return Err(JobValidationError::HtmlInlineNotAllowed);
-        }
-        if self.data_base64.is_some() {
-            return Err(JobValidationError::HtmlDataBase64NotAllowed);
-        }
-        self.validate_html_wait()
-    }
-
-    /// 校验直接携带 HTML 文本的作业字段组合。
-    fn validate_raw_html(&self, max_file_size_mb: u64) -> Result<(), JobValidationError> {
-        if self.file_url.is_some() {
-            return Err(JobValidationError::RawHtmlFileUrlNotAllowed);
-        }
-        if self.data_base64.is_some() {
-            return Err(JobValidationError::HtmlDataBase64NotAllowed);
-        }
-        let html = self
-            .html
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
-            .ok_or(JobValidationError::MissingRawHtml)?;
-        let max_bytes = max_file_size_mb.saturating_mul(1024 * 1024);
-        if html.len() as u64 > max_bytes {
-            return Err(JobValidationError::FileTooLarge);
-        }
-
-        self.validate_html_wait()
-    }
-
-    /// 校验 HTML 页面渲染前允许的等待时间。
-    fn validate_html_wait(&self) -> Result<(), JobValidationError> {
-        if matches!(self.wait_ms, Some(wait_ms) if wait_ms > MAX_HTML_WAIT_MS) {
-            return Err(JobValidationError::HtmlWaitOutOfRange);
+            .is_some_and(|pages| !is_page_list(pages))
+        {
+            return Err(JobValidationError::InvalidPages);
         }
 
         Ok(())
     }
 }
 
-/// WebSocket 协议接受的浏览器客户端消息。
+/// Checks a list of page numbers and ranges, such as `1-6,8`.
+fn is_page_list(pages: &str) -> bool {
+    pages.split(',').all(|part| {
+        part.splitn(2, '-')
+            .all(|page| page.parse::<u32>().is_ok_and(|number| number > 0))
+    })
+}
+
+/// Browser client messages the WebSocket protocol accepts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ClientMessage {
@@ -306,7 +237,7 @@ pub enum ClientMessage {
     },
 }
 
-/// 本地 Agent 返回给浏览器客户端的消息。
+/// Messages the local agent sends back to the browser client.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ServerMessage {
@@ -342,7 +273,7 @@ pub enum ServerMessage {
     },
 }
 
-/// 单台打印机及其可用纸张的 WebSocket 响应体。
+/// WebSocket response body for one printer and its papers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrinterDetails {
     pub name: String,
@@ -353,11 +284,12 @@ pub struct PrinterDetails {
     pub is_network: Option<bool>,
     pub is_virtual: Option<bool>,
     pub papers: Vec<PaperInfo>,
+    pub current_paper: Option<PaperInfo>,
     pub trays: Vec<PrinterTrayInfo>,
     pub media_types: Vec<PrinterMediaTypeInfo>,
 }
 
-/// 当前内存打印队列中的任务摘要。
+/// Summary of a task in the in-memory print queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrintQueueJobInfo {
     pub request_id: String,
@@ -367,7 +299,7 @@ pub struct PrintQueueJobInfo {
     pub message: Option<String>,
 }
 
-/// 协议和本地日志中暴露的打印任务状态。
+/// Print task status exposed in the protocol and local logs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JobStatus {
@@ -381,7 +313,7 @@ pub enum JobStatus {
     Cancelled,
 }
 
-/// 以 SCREAMING_SNAKE_CASE 字符串序列化的协议错误码。
+/// Protocol error code serialised as a SCREAMING_SNAKE_CASE string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
@@ -405,12 +337,12 @@ pub enum ErrorCode {
     InternalError,
 }
 
-/// 检查传入 WebSocket Origin 是否精确匹配允许列表。
+/// Checks whether the incoming WebSocket origin exactly matches the allow list.
 pub fn is_allowed_origin(origin: Option<&str>, allowed_origins: &[String]) -> bool {
     origin.is_some_and(|origin| allowed_origins.iter().any(|allowed| allowed == origin))
 }
 
-/// 校验并规范化允许的浏览器 Origin 字符串。
+/// Validates and normalises an allowed browser origin string.
 pub fn validate_origin(value: &str) -> Result<(), ProtocolError> {
     let url = Url::parse(value).map_err(|_| ProtocolError::InvalidOrigin)?;
 
@@ -426,7 +358,7 @@ pub fn validate_origin(value: &str) -> Result<(), ProtocolError> {
     }
 }
 
-/// 校验打印文件 URL 是否可通过 HTTP(S) 下载或以内联 PDF data URL 提供。
+/// Validates that a print file URL can be downloaded over HTTP(S) or is an inline PDF data URL.
 pub fn validate_file_url(value: &str) -> Result<Url, ProtocolError> {
     let url = Url::parse(value).map_err(|_| ProtocolError::InvalidFileUrl)?;
 
@@ -437,23 +369,7 @@ pub fn validate_file_url(value: &str) -> Result<Url, ProtocolError> {
     }
 }
 
-/// 校验 HTML 页面 URL 必须是带 authority 的绝对 HTTP(S) 地址。
-///
-/// 主机名和 IP 是否可访问由渲染时的 `ResourcePolicy` 继续判断。
-pub fn validate_html_file_url(value: &str) -> Result<Url, ProtocolError> {
-    let url = Url::parse(value).map_err(|_| ProtocolError::InvalidFileUrl)?;
-
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(ProtocolError::UnsupportedFileUrlScheme);
-    }
-    if url.host_str().is_none() {
-        return Err(ProtocolError::InvalidFileUrl);
-    }
-
-    Ok(url)
-}
-
-/// 判断 file_url 是否是 PrintBridge 接受的 base64 PDF data URL。
+/// Checks whether file_url is a base64 PDF data URL that PrintBridge accepts.
 pub fn is_pdf_data_url(value: &str) -> bool {
     let Some(payload) = value.strip_prefix("data:") else {
         return false;
@@ -550,10 +466,10 @@ mod tests {
             printer_name: None,
             file_url: Some("https://example.com/raw.bin".to_string()),
             data_base64: Some("XlhB".to_string()),
-            html: None,
-            wait_ms: None,
             copies: None,
             paper: None,
+            scaling: Default::default(),
+            pages: None,
         };
 
         assert_eq!(

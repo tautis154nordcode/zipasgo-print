@@ -45,7 +45,6 @@ PrintBridge 是一个运行在用户电脑上的本地打印代理程序。它�
 - 网站白名单（Origin 白名单），用于限制哪些 Web 页面可以连接本机服务，例如 `https://example.com`
 - IP 白名单，用于限制哪些客户端地址可以访问本机服务，支持单个 IP 和 CIDR 网段
 - 支持 PDF、PNG/JPEG 图片和 Office(.docx/.xlsx/.pptx) 文件
-- 支持 HTML 页面：`html` 使用 URL，`raw-html` 使用内联 HTML 文本
 - 支持原始打印指令 (Raw Commands)，原样提交 ESC/POS、TSPL、ZPL、EPL、PCL 等设备指令
 - 每个任务可指定打印机和纸张尺寸；不指定时使用设置里的默认值。
 - 串行打印队列，避免同一台打印机并发抢占
@@ -153,46 +152,6 @@ Office 文件打印依赖本机安装的转换软件：
 - WPS 转换必须能确认 PrintBridge 拥有一个新建进程；否则会尝试下一个转换器。若单组件 WPS 总是复用已有用户进程，可以尝试安装多组件模式。PrintBridge 不会关闭用户原有的 Office/WPS 进程。
 
 PrintBridge 不内置 Office 转换器。缺少对应软件、转换失败或转换超过 120 秒时，该 Office 打印任务会失败。Windows 发生转换超时时，只会清理该任务启动的 Office 实例，不会关闭用户已经打开的 Word、Excel 或 PowerPoint。
-
-## HTML 打印
-
-`html` 用于打印公开 URL 指向的 HTML 页面，必须提供 HTTP(S) `file_url`；`raw-html` 用于直接打印内联 HTML，必须提供非空 `html`，且不能提供 `file_url`。两种 HTML 任务都支持 `wait_ms`（0 到 30000 毫秒）、`copies` 和 `paper`：
-
-```json
-{
-  "type": "print",
-  "job_id": "JOB-HTML-001",
-  "format": "html",
-  "file_url": "https://example.com/invoice/1",
-  "wait_ms": 1000,
-  "copies": 1,
-  "paper": { "width_mm": 210, "height_mm": 297 }
-}
-```
-
-```json
-{
-  "type": "print",
-  "job_id": "JOB-RAW-HTML-001",
-  "format": "raw-html",
-  "html": "<main><h1>Invoice</h1></main>",
-  "wait_ms": 1000,
-  "copies": 1,
-  "paper": { "width_mm": 210, "height_mm": 297 }
-}
-```
-
-浏览器端 JSSDK 使用 camelCase 的 `fileUrl`、`waitMs`，只负责序列化任务；本机 Agent 负责渲染 HTML 为 PDF，再进入打印流程。HTML 页面及其加载的资源只允许访问公开 HTTP/HTTPS 地址；本机、私网和 `file:` 资源会被拒绝。
-
-HTML 渲染不内置浏览器，所有平台和运行模式都必须使用已安装的 Chromium 系浏览器；不提供原生 WebView fallback：
-
-| 平台    | 浏览器渲染器             |
-| ------- | ------------------------ |
-| Windows | Edge → Chrome → Chromium |
-| macOS   | Chrome → Chromium        |
-| Linux   | Chrome → Chromium        |
-
-GUI 和 systemd 托管的 Linux headless 产品都遵循此要求；没有可用浏览器时，HTML 任务会以 renderer-unavailable（`RendererUnavailable`）失败。
 
 ## 安装
 

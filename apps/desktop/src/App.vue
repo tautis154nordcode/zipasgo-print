@@ -79,6 +79,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import CliIntegrationRow from '@/components/CliIntegrationRow.vue';
+import UpdateBanner from '@/components/UpdateBanner.vue';
 import StatusDoctorSheet from '@/components/StatusDoctorSheet.vue';
 import { DEFAULT_UI_LANGUAGE, isUiLanguage, setI18nLocale, type UiLanguage } from '@/i18n';
 import { useOnboarding } from '@/onboarding';
@@ -104,7 +105,6 @@ const MIN_SERVICE_PORT = 10000;
 const MAX_SERVICE_PORT = 65535;
 const MIN_REMOTE_POLL_INTERVAL_SECONDS = 3;
 const MIN_REMOTE_MAX_REPORT_RETRIES = 1;
-const REQUIRED_LOOPBACK_IP = '127.0.0.1';
 const THEME_STORAGE_KEY = 'printbridge.theme';
 type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -123,10 +123,6 @@ const taskHistory = ref<TaskHistoryJob[]>([]);
 const selectedTaskJobId = ref<string | null>(null);
 const selectedTaskEvents = ref<TaskHistoryEvent[]>([]);
 const themeMode = ref<ThemeMode>(readThemeMode());
-const originDraft = ref('');
-const originErrorMessage = ref('');
-const ipDraft = ref('');
-const ipErrorMessage = ref('');
 const errorMessage = ref('');
 const successMessage = ref('');
 const loadingConfig = ref(true);
@@ -137,7 +133,6 @@ const loadingTaskEvents = ref(false);
 const clearingTaskHistory = ref(false);
 const confirmingClearTaskHistory = ref(false);
 const saving = ref(false);
-const savingWhitelist = ref(false);
 const exportingConfig = ref(false);
 const importingConfig = ref(false);
 const previewingConfigImport = ref(false);
@@ -169,38 +164,38 @@ const { replayOnboarding } = useOnboarding({
   t: (key) => t(key),
 });
 
-/** UI 请求当前使用的本地服务端口。 */
+/** Local service port the UI currently talks to. */
 const servicePort = computed(() => activePort.value ?? config.value?.service.port ?? 0);
-/** 保存的配置端口是否还未在当前服务中生效。 */
+/** Whether the saved port is not yet in effect in the running service. */
 const hasPendingPortChange = computed(
   () =>
     activePort.value !== null &&
     config.value !== null &&
     config.value.service.port !== activePort.value,
 );
-/** 顶部状态栏显示的可读状态。 */
+/** Readable status shown in the top status bar. */
 const statusLabel = computed(() => {
   if (loadingConfig.value) return t('loading');
   if (errorMessage.value || doctorNeedsAttention.value) return t('needsAttention');
   return t('ready');
 });
-/** 根据当前错误状态计算状态徽标样式。 */
+/** Status badge style for the current error state. */
 const statusVariant = computed(() => {
   if (loadingConfig.value) return 'secondary';
   if (errorMessage.value || doctorNeedsAttention.value) return 'destructive';
   return 'success';
 });
-/** 仅在需要显式提交的设置页显示保存按钮。 */
+/** Shows the Save button only on settings pages that need an explicit save. */
 const showsSaveButton = computed(
   () => activeTab.value === 'settings' || activeTab.value === 'remote',
 );
-/** 当前配置是否足够提交测试打印。 */
+/** Whether the current configuration is complete enough for a test print. */
 const canTestPrint = computed(
   () =>
     Boolean(config.value?.printing.default_printer) &&
     Boolean(config.value?.printing.default_paper),
 );
-/** 默认打印机选择项的双向计算值。 */
+/** Two-way computed value for the default printer select. */
 const selectedPrinter = computed({
   get: () => config.value?.printing.default_printer ?? '',
   set: (value: string) => {
@@ -209,7 +204,7 @@ const selectedPrinter = computed({
   },
 });
 
-/** 纸张预设或自定义纸张选择项的双向计算值。 */
+/** Two-way computed value for the paper preset or custom paper select. */
 const selectedPaper = computed({
   get: () => {
     const currentPaper = config.value?.printing.default_paper;
@@ -227,17 +222,17 @@ const selectedPaper = computed({
     };
   },
 });
-/** 当前选中的任务摘要。 */
+/** Summary of the selected task. */
 const selectedTask = computed(
   () => taskHistory.value.find((item) => item.job_id === selectedTaskJobId.value) ?? null,
 );
 
-/** 当前设置的 UI 语言。 */
+/** Configured UI language. */
 const currentLanguage = computed<UiLanguage>(() => DEFAULT_UI_LANGUAGE);
 
 watch(currentLanguage, (language) => setI18nLocale(language), { immediate: true });
 
-/** 确保加载后的配置始终有可用的默认纸张对象。 */
+/** Makes sure the loaded configuration always has a usable default paper. */
 function normalizeConfig(value: AgentConfig): AgentConfig {
   return {
     ...value,
@@ -247,10 +242,6 @@ function normalizeConfig(value: AgentConfig): AgentConfig {
       language: isUiLanguage(value.app?.language)
         ? value.app.language
         : DEFAULT_APP_CONFIG.language,
-    },
-    security: {
-      ...value.security,
-      allowed_ips: normalizeAllowedIps(value.security.allowed_ips ?? []),
     },
     printing: {
       ...value.printing,
@@ -266,8 +257,8 @@ function normalizeConfig(value: AgentConfig): AgentConfig {
 function defaultExportOptions(): ExportConfigOptions {
   return {
     service_port: true,
-    allowed_origins: true,
-    allowed_ips: true,
+    allowed_origins: false,
+    allowed_ips: false,
     remote_enabled: true,
     remote_endpoint_url: true,
     remote_bearer_token: true,
@@ -276,12 +267,12 @@ function defaultExportOptions(): ExportConfigOptions {
   };
 }
 
-/** 判断已存储的字符串是否是支持的主题模式。 */
+/** Checks whether a stored string is a supported theme mode. */
 function isThemeMode(value: string | null): value is ThemeMode {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
-/** 从本地存储读取已保存的主题模式。 */
+/** Reads the saved theme mode from local storage. */
 function readThemeMode(): ThemeMode {
   if (typeof window === 'undefined') return 'system';
 
@@ -289,7 +280,7 @@ function readThemeMode(): ThemeMode {
   return isThemeMode(storedMode) ? storedMode : 'system';
 }
 
-/** 把选择的主题或系统推导出的主题应用到页面。 */
+/** Applies the chosen theme, or the one derived from the system, to the page. */
 function applyTheme(mode: ThemeMode): void {
   if (typeof window === 'undefined') return;
 
@@ -300,7 +291,7 @@ function applyTheme(mode: ThemeMode): void {
   document.documentElement.style.colorScheme = shouldUseDark ? 'dark' : 'light';
 }
 
-/** 保存选择的主题模式，并立即应用。 */
+/** Saves the chosen theme mode and applies it immediately. */
 function setThemeMode(value: string): void {
   const nextMode = isThemeMode(value) ? value : 'system';
 
@@ -309,7 +300,7 @@ function setThemeMode(value: string): void {
   applyTheme(nextMode);
 }
 
-/** 生成单个主题选项按钮的样式类。 */
+/** Builds the style classes of one theme option button. */
 function segmentedOptionClass(isActive: boolean): string {
   return [
     'inline-flex h-8 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors',
@@ -324,14 +315,14 @@ function themeOptionClass(mode: ThemeMode): string {
   return segmentedOptionClass(themeMode.value === mode);
 }
 
-/** 系统配色变化时重新应用系统主题。 */
+/** Re-applies the system theme when the system color scheme changes. */
 function handleSystemThemeChange(): void {
   if (themeMode.value === 'system') {
     applyTheme('system');
   }
 }
 
-/** 注册系统主题模式需要的系统配色监听器。 */
+/** Registers the color scheme listener the system theme mode needs. */
 function setupThemeSync(): void {
   if (typeof window === 'undefined') return;
 
@@ -339,7 +330,7 @@ function setupThemeSync(): void {
   colorSchemeQuery.addEventListener('change', handleSystemThemeChange);
 }
 
-/** 返回可编辑的纸张配置，必要时创建默认纸张。 */
+/** Returns the editable paper configuration, creating the default paper if needed. */
 function currentPaper(): EffectivePaper {
   if (!config.value) return DEFAULT_PAPER;
   if (!config.value.printing.default_paper) {
@@ -349,7 +340,7 @@ function currentPaper(): EffectivePaper {
   return config.value.printing.default_paper;
 }
 
-/** 查找与给定纸张尺寸相同的打印机纸张预设。 */
+/** Finds the printer paper preset with the given dimensions. */
 function matchingPaper(paper: EffectivePaper): PaperInfo | undefined {
   return papers.value.find(
     (item) =>
@@ -358,7 +349,7 @@ function matchingPaper(paper: EffectivePaper): PaperInfo | undefined {
   );
 }
 
-/** 输入值有效时更新配置中的服务端口。 */
+/** Updates the service port in the configuration when the input is valid. */
 function setPort(value: string | number): void {
   if (!config.value) return;
   const port = Number(value);
@@ -367,7 +358,7 @@ function setPort(value: string | number): void {
   }
 }
 
-/** 输入值有效时更新一个自定义纸张尺寸。 */
+/** Updates one custom paper dimension when the input is valid. */
 function setPaperDimension(key: keyof EffectivePaper, value: string | number): void {
   const dimension = Number(value);
   if (Number.isFinite(dimension) && dimension > 0) {
@@ -375,7 +366,7 @@ function setPaperDimension(key: keyof EffectivePaper, value: string | number): v
   }
 }
 
-/** 更新远程任务配置中的可空字符串。 */
+/** Updates a nullable string in the remote task configuration. */
 function setRemoteString(
   key: 'endpoint_url' | 'bearer_token' | 'device_id' | 'device_name',
   value: string | number,
@@ -385,7 +376,7 @@ function setRemoteString(
   config.value.remote[key] = nextValue || null;
 }
 
-/** 更新远程任务配置中的正整数。 */
+/** Updates a positive integer in the remote task configuration. */
 function setRemoteNumber(
   key: 'poll_interval_seconds' | 'max_report_retries',
   value: string | number,
@@ -401,7 +392,7 @@ function setRemoteNumber(
   }
 }
 
-/** 关闭顶部提示消息。 */
+/** Closes the top message. */
 function dismissMessage(kind: 'error' | 'success'): void {
   if (kind === 'error') {
     errorMessage.value = '';
@@ -514,13 +505,13 @@ async function handleImportConfig(): Promise<void> {
   }
 }
 
-/** 为当前设备生成随机 UUID v4。 */
+/** Generates a random UUID v4 for this device. */
 function generateRemoteDeviceId(): void {
   if (!config.value) return;
   config.value.remote.device_id = crypto.randomUUID();
 }
 
-/** 加载配置、打印机、纸张和任务历史，初始化页面状态。 */
+/** Loads the configuration, printers, papers and task history to initialise the page. */
 async function loadConfig(): Promise<void> {
   loadingConfig.value = true;
   errorMessage.value = '';
@@ -536,7 +527,7 @@ async function loadConfig(): Promise<void> {
   }
 }
 
-/** 从 Tauri 读取当前桌面应用版本。 */
+/** Reads the current desktop app version from Tauri. */
 async function loadAppVersion(): Promise<void> {
   try {
     appVersion.value = await getVersion();
@@ -545,7 +536,7 @@ async function loadAppVersion(): Promise<void> {
   }
 }
 
-/** 刷新打印机列表，并在未配置时选择合适的默认打印机。 */
+/** Refreshes the printer list and picks a suitable default printer when none is configured. */
 async function refreshPrinters(): Promise<void> {
   if (!config.value) return;
   loadingPrinters.value = true;
@@ -569,7 +560,7 @@ async function refreshPrinters(): Promise<void> {
   }
 }
 
-/** 刷新当前选中打印机的纸张选项。 */
+/** Refreshes the paper options of the selected printer. */
 async function refreshPapers(): Promise<void> {
   if (!config.value?.printing.default_printer) {
     papers.value = [];
@@ -589,13 +580,13 @@ async function refreshPapers(): Promise<void> {
   }
 }
 
-/** 应用打印机选择，并重新加载对应纸张列表。 */
+/** Applies the printer choice and reloads its paper list. */
 async function handlePrinterChange(value: string): Promise<void> {
   selectedPrinter.value = value;
   await refreshPapers();
 }
 
-/** 通过 Tauri 保存当前设置；端口变化时重启应用让新监听端口生效。 */
+/** Saves the settings through Tauri; restarts the app when the port changes so the new port takes effect. */
 async function persistConfig(): Promise<void> {
   if (!config.value) return;
   saving.value = true;
@@ -626,7 +617,7 @@ async function persistConfig(): Promise<void> {
   }
 }
 
-/** 手动测试远程任务 URL 的 GET/POST 连通性。 */
+/** Manually tests GET/POST connectivity of the remote task URL. */
 async function handleTestRemoteConnection(): Promise<void> {
   if (!config.value || !config.value.remote.enabled) return;
   testingRemote.value = true;
@@ -643,7 +634,7 @@ async function handleTestRemoteConnection(): Promise<void> {
   }
 }
 
-/** 使用当前 Agent 默认打印设置提交测试校准页。 */
+/** Submits a calibration test page with the agent's current default print settings. */
 async function handleTestPrint(): Promise<void> {
   if (!config.value || !canTestPrint.value) return;
   testingPrint.value = true;
@@ -660,7 +651,7 @@ async function handleTestPrint(): Promise<void> {
   }
 }
 
-/** 从本地 Agent 刷新任务历史。 */
+/** Refreshes the task history from the local agent. */
 async function refreshTaskHistory(): Promise<void> {
   confirmingClearTaskHistory.value = false;
   const requestId = ++taskHistoryRequestId;
@@ -691,7 +682,7 @@ async function refreshTaskHistory(): Promise<void> {
   }
 }
 
-/** 读取单个任务的状态事件。 */
+/** Reads the status events of one task. */
 async function selectTask(jobId: string): Promise<void> {
   const requestId = ++taskEventsRequestId;
   selectedTaskJobId.value = jobId;
@@ -714,7 +705,7 @@ async function selectTask(jobId: string): Promise<void> {
   }
 }
 
-/** 清空本地任务历史。 */
+/** Clears the local task history. */
 async function handleClearTaskHistory(): Promise<void> {
   if (!confirmingClearTaskHistory.value) {
     confirmingClearTaskHistory.value = true;
@@ -744,181 +735,7 @@ async function handleClearTaskHistory(): Promise<void> {
   }
 }
 
-/** 保存白名单，且不提交设置和远程面板中尚未确认的改动。 */
-async function persistWhitelistChanges(
-  previousSecurity: AgentConfig['security'],
-): Promise<boolean> {
-  if (!config.value) return false;
-  savingWhitelist.value = true;
-  errorMessage.value = '';
-  successMessage.value = '';
-
-  try {
-    const persistedConfig = await getConfig();
-    persistedConfig.security = {
-      allowed_origins: [...config.value.security.allowed_origins],
-      allowed_ips: [...config.value.security.allowed_ips],
-    };
-    const savedConfig = normalizeConfig(await saveConfig(persistedConfig));
-    config.value.security = savedConfig.security;
-    return true;
-  } catch (error) {
-    config.value.security = previousSecurity;
-    errorMessage.value = error instanceof Error ? error.message : t('saveOrRestartFailed');
-    return false;
-  } finally {
-    savingWhitelist.value = false;
-  }
-}
-
-/** 把校验通过的浏览器 Origin 加入允许列表并立即保存。 */
-async function addOrigin(): Promise<void> {
-  if (!config.value) return;
-  const origin = originDraft.value.trim();
-  originErrorMessage.value = '';
-
-  if (!origin) return;
-  if (!isValidOrigin(origin)) {
-    originErrorMessage.value = t('invalidOrigin');
-    return;
-  }
-  if (config.value.security.allowed_origins.includes(origin)) return;
-
-  const previousSecurity = {
-    allowed_origins: [...config.value.security.allowed_origins],
-    allowed_ips: [...config.value.security.allowed_ips],
-  };
-  config.value.security.allowed_origins.push(origin);
-  originDraft.value = '';
-  if (!(await persistWhitelistChanges(previousSecurity))) originDraft.value = origin;
-}
-
-/** 校验 Origin 字符串必须只包含协议和主机。 */
-function isValidOrigin(value: string): boolean {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-
-    return `${url.protocol}//${url.host}` === value;
-  } catch {
-    return false;
-  }
-}
-
-/** 从允许列表移除一个浏览器 Origin 并立即保存。 */
-async function removeOrigin(origin: string): Promise<void> {
-  if (!config.value) return;
-  const previousSecurity = {
-    allowed_origins: [...config.value.security.allowed_origins],
-    allowed_ips: [...config.value.security.allowed_ips],
-  };
-  config.value.security.allowed_origins = config.value.security.allowed_origins.filter(
-    (item) => item !== origin,
-  );
-  await persistWhitelistChanges(previousSecurity);
-}
-
-/** 规范化 IP 白名单，确保默认回环地址始终存在。 */
-function normalizeAllowedIps(entries: string[]): string[] {
-  const normalized = [REQUIRED_LOOPBACK_IP];
-  for (const rawEntry of entries) {
-    const entry = rawEntry.trim();
-    if (!entry || entry === REQUIRED_LOOPBACK_IP) continue;
-    if (!normalized.includes(entry)) normalized.push(entry);
-  }
-
-  return normalized;
-}
-
-/** 判断 IP 白名单项是否为不可删除的默认项。 */
-function isFixedAllowedIp(entry: string): boolean {
-  return entry === REQUIRED_LOOPBACK_IP;
-}
-
-/** 判断输入是否为禁止的任意地址项。 */
-function isAnyAddressEntry(entry: string): boolean {
-  return ['0.0.0.0', '::', '0.0.0.0/0', '::/0'].includes(entry);
-}
-
-/** 前端轻量校验 IP 或 CIDR，最终以后端校验为准。 */
-function isValidAllowedIpEntry(value: string): boolean {
-  const entry = value.trim();
-  if (!entry || isAnyAddressEntry(entry)) return false;
-
-  if (entry.includes('/')) {
-    const [address, prefixText, extra] = entry.split('/');
-    if (!address || !prefixText || extra !== undefined) return false;
-    const prefix = Number(prefixText);
-    if (!Number.isInteger(prefix)) return false;
-
-    const maxPrefix = address.includes(':') ? 128 : 32;
-    if (prefix <= 0 || prefix > maxPrefix) return false;
-
-    return isValidIpAddress(address);
-  }
-
-  return isValidIpAddress(entry);
-}
-
-/** 前端基础 IP 格式检查，避免明显错误；后端负责完整 IPv6/CIDR 解析。 */
-function isValidIpAddress(value: string): boolean {
-  if (value.includes(':')) {
-    return /^[0-9a-fA-F:]+$/.test(value) && value.includes(':');
-  }
-
-  const parts = value.split('.');
-  return (
-    parts.length === 4 &&
-    parts.every((part) => {
-      if (!/^\d+$/.test(part)) return false;
-      const number = Number(part);
-      return number >= 0 && number <= 255 && part === String(number);
-    })
-  );
-}
-
-/** 把校验通过的 IP 或 CIDR 加入允许列表并立即保存。 */
-async function addAllowedIp(): Promise<void> {
-  if (!config.value) return;
-  const entry = ipDraft.value.trim();
-  ipErrorMessage.value = '';
-
-  if (!entry) return;
-  if (!isValidAllowedIpEntry(entry)) {
-    ipErrorMessage.value = isAnyAddressEntry(entry) ? t('invalidAnyIp') : t('invalidIp');
-    return;
-  }
-  if (config.value.security.allowed_ips.includes(entry)) return;
-
-  const previousSecurity = {
-    allowed_origins: [...config.value.security.allowed_origins],
-    allowed_ips: [...config.value.security.allowed_ips],
-  };
-  config.value.security.allowed_ips.push(entry);
-  config.value.security.allowed_ips = normalizeAllowedIps(config.value.security.allowed_ips);
-  ipDraft.value = '';
-  if (!(await persistWhitelistChanges(previousSecurity))) ipDraft.value = entry;
-}
-
-/** 从 IP 白名单移除一个用户添加项并立即保存。 */
-async function removeAllowedIp(entry: string): Promise<void> {
-  if (!config.value) return;
-  if (isFixedAllowedIp(entry)) {
-    ipErrorMessage.value = t('loopbackFixed');
-    return;
-  }
-
-  const previousSecurity = {
-    allowed_origins: [...config.value.security.allowed_origins],
-    allowed_ips: [...config.value.security.allowed_ips],
-  };
-  config.value.security.allowed_ips = normalizeAllowedIps(
-    config.value.security.allowed_ips.filter((item) => item !== entry),
-  );
-  await persistWhitelistChanges(previousSecurity);
-}
-
-/** 格式化 RFC3339 时间用于展示。 */
+/** Formats an RFC3339 time for display. */
 function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -926,7 +743,7 @@ function formatDateTime(value: string): string {
   return date.toLocaleString();
 }
 
-/** 返回任务状态标签。 */
+/** Returns the task status label. */
 function taskStatusLabel(status: TaskHistoryStatus): string {
   const labels: Record<UiLanguage, Record<TaskHistoryStatus, string>> = {
     'zh-CN': {
@@ -954,7 +771,7 @@ function taskStatusLabel(status: TaskHistoryStatus): string {
   return labels[currentLanguage.value][status];
 }
 
-/** 返回任务来源标签。 */
+/** Returns the task source label. */
 function taskSourceLabel(source: TaskHistorySource): string {
   const labels: Record<UiLanguage, Record<TaskHistorySource, string>> = {
     'zh-CN': {
@@ -972,12 +789,12 @@ function taskSourceLabel(source: TaskHistorySource): string {
   return labels[currentLanguage.value][source];
 }
 
-/** 格式化毫米尺寸，设置页用整数毫米展示。 */
+/** Formats a size in millimetres; the settings page shows whole millimetres. */
 function formatMillimeters(value: number): string {
   return Math.round(value).toString();
 }
 
-/** 生成纸张下拉项文案，避免尺寸型名称重复显示。 */
+/** Builds the paper option text without repeating size-like names. */
 function formatPaperLabel(paper: PaperInfo): string {
   const sizeLabel = `${formatMillimeters(paper.width_mm)} x ${formatMillimeters(paper.height_mm)} mm`;
   if (/^\d+(?:\.\d+)? x \d+(?:\.\d+)? mm$/.test(paper.name)) {
@@ -987,7 +804,7 @@ function formatPaperLabel(paper: PaperInfo): string {
   return `${paper.name} · ${sizeLabel}`;
 }
 
-/** 用默认浏览器打开项目仓库。 */
+/** Opens the project repository in the default browser. */
 async function openGitHubRepository(): Promise<void> {
   try {
     await openUrl(GITHUB_REPOSITORY_URL);
@@ -996,7 +813,7 @@ async function openGitHubRepository(): Promise<void> {
   }
 }
 
-/** 用默认浏览器打开 GitHub Releases 页面。 */
+/** Opens the GitHub Releases page in the default browser. */
 async function openReleaseNotes(): Promise<void> {
   try {
     await openUrl(GITHUB_RELEASES_URL);
@@ -1031,7 +848,7 @@ async function changeCliIntegration(action: 'install' | 'uninstall'): Promise<vo
 applyTheme(themeMode.value);
 
 onMounted(() => {
-  // 首次加载页面时，先同步主题监听，再加载异步应用数据。
+  // On first load, set up the theme listener before loading the async app data.
   setupThemeSync();
   void loadConfig();
   void loadAppVersion();
@@ -1039,7 +856,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  // 设置页面销毁时移除全局媒体查询监听器。
+  // Removes the global media query listener when the settings page is destroyed.
   colorSchemeQuery?.removeEventListener('change', handleSystemThemeChange);
 });
 </script>
@@ -1089,6 +906,8 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
+      <UpdateBanner />
+
       <div v-if="errorMessage || successMessage" class="grid gap-2 text-sm">
         <Alert
           v-if="errorMessage"
@@ -1135,11 +954,9 @@ onBeforeUnmount(() => {
       </Card>
 
       <Tabs v-else-if="config" v-model="activeTab">
-        <TabsList class="grid w-full grid-cols-6 md:w-[720px]">
+        <TabsList class="grid w-full grid-cols-4 md:w-[720px]">
           <TabsTrigger value="settings"> {{ t('settings') }} </TabsTrigger>
           <TabsTrigger value="remote"> {{ t('remote') }} </TabsTrigger>
-          <TabsTrigger value="website-whitelist"> {{ t('websiteWhitelist') }} </TabsTrigger>
-          <TabsTrigger value="ip-whitelist"> {{ t('ipWhitelist') }} </TabsTrigger>
           <TabsTrigger value="logs"> {{ t('tasks') }} </TabsTrigger>
           <TabsTrigger value="updates"> {{ t('about') }} </TabsTrigger>
         </TabsList>
@@ -1425,92 +1242,6 @@ onBeforeUnmount(() => {
           </Card>
         </TabsContent>
 
-        <TabsContent value="website-whitelist" class="mt-2">
-          <Card>
-            <CardContent data-tour="website-whitelist" class="grid gap-4 pt-6">
-              <form class="flex items-start gap-2" @submit.prevent="addOrigin">
-                <div class="grid flex-1 gap-1">
-                  <Input
-                    v-model="originDraft"
-                    placeholder="https://example.com"
-                    autocomplete="off"
-                    :aria-invalid="originErrorMessage ? 'true' : 'false'"
-                  />
-                  <p v-if="originErrorMessage" class="text-xs text-destructive">
-                    {{ originErrorMessage }}
-                  </p>
-                </div>
-                <Button type="submit" :disabled="savingWhitelist"> {{ t('add') }} </Button>
-              </form>
-              <div class="grid gap-2">
-                <div
-                  v-for="origin in config.security.allowed_origins"
-                  :key="origin"
-                  class="flex items-center justify-between rounded-md border px-3 py-2 text-sm"
-                >
-                  <span class="truncate">{{ origin }}</span>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    :aria-label="t('deleteOrigin')"
-                    :disabled="savingWhitelist"
-                    @click="removeOrigin(origin)"
-                  >
-                    <Trash2 class="size-4" />
-                  </Button>
-                </div>
-                <p
-                  v-if="config.security.allowed_origins.length === 0"
-                  class="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground"
-                >
-                  {{ t('noWhitelistOrigins') }}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="ip-whitelist" class="mt-2">
-          <Card>
-            <CardContent data-tour="ip-whitelist" class="grid gap-4 pt-6">
-              <form class="flex items-start gap-2" @submit.prevent="addAllowedIp">
-                <div class="grid flex-1 gap-1">
-                  <Input
-                    v-model="ipDraft"
-                    :placeholder="t('ipPlaceholder')"
-                    autocomplete="off"
-                    :aria-invalid="ipErrorMessage ? 'true' : 'false'"
-                  />
-                  <p v-if="ipErrorMessage" class="text-xs text-destructive">
-                    {{ ipErrorMessage }}
-                  </p>
-                </div>
-                <Button type="submit" :disabled="savingWhitelist"> {{ t('add') }} </Button>
-              </form>
-              <div class="grid gap-2">
-                <div
-                  v-for="entry in config.security.allowed_ips"
-                  :key="entry"
-                  class="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
-                >
-                  <span class="truncate">{{ entry }}</span>
-                  <Button
-                    v-if="!isFixedAllowedIp(entry)"
-                    variant="ghost"
-                    size="icon-sm"
-                    :aria-label="t('deleteIpWhitelist')"
-                    :disabled="savingWhitelist"
-                    @click="removeAllowedIp(entry)"
-                  >
-                    <Trash2 class="size-4" />
-                  </Button>
-                  <Badge v-else variant="secondary"> {{ t('default') }} </Badge>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
         <TabsContent value="updates" class="mt-2">
           <div data-tour="about">
             <Card>
@@ -1549,7 +1280,6 @@ onBeforeUnmount(() => {
                 >
                   {{ updateMessage }}
                 </div>
-
               </CardContent>
             </Card>
           </div>
@@ -1698,14 +1428,6 @@ onBeforeUnmount(() => {
               <label class="flex items-center gap-2 text-sm">
                 <input v-model="exportOptions.service_port" type="checkbox" />
                 {{ t('localPort') }}
-              </label>
-              <label class="flex items-center gap-2 text-sm">
-                <input v-model="exportOptions.allowed_origins" type="checkbox" />
-                {{ t('websiteWhitelist') }}
-              </label>
-              <label class="flex items-center gap-2 text-sm">
-                <input v-model="exportOptions.allowed_ips" type="checkbox" />
-                {{ t('ipWhitelist') }}
               </label>
               <label class="flex items-center gap-2 text-sm">
                 <input v-model="exportOptions.remote_enabled" type="checkbox" />

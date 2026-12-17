@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use thiserror::Error;
 
-/// 平台后端返回的打印机摘要。
+/// Printer summary returned by a platform backend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrinterInfo {
     pub name: String,
@@ -15,7 +15,7 @@ pub struct PrinterInfo {
 }
 
 impl PrinterInfo {
-    /// 构造只有名称和默认状态的摘要，未知平台字段保持为空。
+    /// Builds a summary with only the name and default flag; unknown platform fields stay empty.
     pub fn new(name: String, is_default: bool) -> Self {
         Self {
             name,
@@ -29,7 +29,7 @@ impl PrinterInfo {
     }
 }
 
-/// 打印机支持或自定义兜底的纸张尺寸。
+/// Paper size a printer supports, or a custom fallback.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PaperInfo {
     pub id: String,
@@ -38,35 +38,51 @@ pub struct PaperInfo {
     pub height_mm: f64,
 }
 
-/// 打印机纸盒或进纸来源选项。
+/// Printer tray or paper source option.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrinterTrayInfo {
     pub id: String,
     pub name: String,
 }
 
-/// 打印机介质类型选项。
+/// Printer media type option.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrinterMediaTypeInfo {
     pub id: String,
     pub name: String,
 }
 
-/// 后端提交单个 PDF 打印任务所需的选项。
+/// How a PDF page is sized when it differs from the paper.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrintScaling {
+    /// Fills the printable area, so pages are enlarged as well.
+    #[default]
+    Fit,
+    /// Original size. Resizing a barcode even by 1% can make it unreadable.
+    Noscale,
+    /// Original size, unless the page is larger than the paper.
+    Shrink,
+}
+
+/// Options a backend needs to submit one PDF print job.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrintOptions {
     pub printer_name: String,
     pub paper: PaperInfo,
     pub copies: u16,
+    pub scaling: PrintScaling,
+    /// Pages to print, such as `1-6,8`; all when empty.
+    pub pages: Option<String>,
 }
 
-/// 后端提交单个 raw 打印任务所需的选项。
+/// Options a backend needs to submit one raw print job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawPrintOptions {
     pub printer_name: String,
 }
 
-/// 平台打印命令成功提交后的可追踪信息。
+/// Trackable details after a platform print command was submitted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrintSubmission {
     pub submitted_at: String,
@@ -75,7 +91,7 @@ pub struct PrintSubmission {
     pub tracking_supported: bool,
 }
 
-/// 平台队列追踪的保守结果。
+/// Conservative result of platform queue tracking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PrintTrackingOutcome {
     Completed { message: String },
@@ -83,7 +99,7 @@ pub enum PrintTrackingOutcome {
     Unknown { message: String },
 }
 
-/// 平台打印后端返回的错误。
+/// Error returned by a platform print backend.
 #[derive(Debug, Error)]
 pub enum PrintError {
     #[error("printer not found: {0}")]
@@ -96,28 +112,32 @@ pub enum PrintError {
     UnsupportedPlatform,
 }
 
-/// 平台打印后端统一返回结果。
+/// Common result type of the platform print backends.
 pub type PrintResult<T> = Result<T, PrintError>;
 
-/// 队列 worker 和功能入口使用的平台打印抽象。
+/// Platform print abstraction used by the queue worker and feature entry points.
 pub trait PrintBackend {
-    /// 列出已安装打印机。
+    /// Lists the installed printers.
     fn list_printers(&self) -> PrintResult<Vec<PrinterInfo>>;
-    /// 列出指定打印机的纸张。
+    /// Lists the papers of a printer.
     fn list_papers(&self, printer_name: &str) -> PrintResult<Vec<PaperInfo>>;
-    /// 列出指定打印机可用纸盒；平台不支持枚举时返回空列表。
+    /// Returns the paper the printer is set to; nothing when the platform cannot tell.
+    fn current_paper(&self, _printer_name: &str) -> PrintResult<Option<PaperInfo>> {
+        Ok(None)
+    }
+    /// Lists the trays of a printer; returns an empty list when the platform cannot enumerate them.
     fn list_trays(&self, _printer_name: &str) -> PrintResult<Vec<PrinterTrayInfo>> {
         Ok(Vec::new())
     }
-    /// 列出指定打印机可用介质类型；平台不支持枚举时返回空列表。
+    /// Lists the media types of a printer; returns an empty list when the platform cannot enumerate them.
     fn list_media_types(&self, _printer_name: &str) -> PrintResult<Vec<PrinterMediaTypeInfo>> {
         Ok(Vec::new())
     }
-    /// 把 PDF 文件发送到平台打印队列。
+    /// Sends a PDF file to the platform print queue.
     fn print_pdf(&self, path: &Path, options: &PrintOptions) -> PrintResult<PrintSubmission>;
-    /// 把原始打印指令字节发送到平台打印队列。
+    /// Sends raw printer command bytes to the platform print queue.
     fn print_raw(&self, data: &[u8], options: &RawPrintOptions) -> PrintResult<PrintSubmission>;
-    /// 查询平台队列对本次提交的保守状态。
+    /// Queries the platform queue for a conservative status of this submission.
     fn track_submission(
         &self,
         _submission: &PrintSubmission,
@@ -127,7 +147,7 @@ pub trait PrintBackend {
             message: "platform does not provide trackable print status".to_string(),
         }
     }
-    /// 查询平台队列对 raw 提交的保守状态。
+    /// Queries the platform queue for a conservative status of a raw submission.
     fn track_raw_submission(
         &self,
         _submission: &PrintSubmission,

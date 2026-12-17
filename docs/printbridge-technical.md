@@ -62,7 +62,7 @@ flowchart TD
 | --- | --- | --- |
 | `crates/core` | `AgentConfig`、WebSocket/远程协议、IP/Origin 校验、打印模型、队列模型、任务历史 DTO | 文件系统产品路径、SQLite、网络 listener、Tauri |
 | `crates/cli` | 强类型 `Command` / `CommandResult`、`CommandService`、Clap parser、配置导入导出、本地 IPC client | 启动 Agent、执行打印 worker、Tauri UI |
-| `crates/runtime` | `AgentState`、`RuntimeBuilder`、`AgentRuntime`、队列和远程 worker、SQLite stores、打印/Office/HTML 适配器、WebSocket 与本地 IPC server | GUI、systemd 安装脚本、产品参数分发 |
+| `crates/runtime` | `AgentState`、`RuntimeBuilder`、`AgentRuntime`、队列和远程 worker、SQLite stores、打印/Office 适配器、WebSocket 与本地 IPC server | GUI、systemd 安装脚本、产品参数分发 |
 | `apps/desktop` | Vue 设置界面、Tauri commands、托盘、自启动、桌面打包 | REST API、业务规则、headless `serve` |
 | `apps/server` | `serve` 入口、Linux 固定路径、依赖预检、signal/systemd readiness、deb/rpm | GUI、桌面托盘、用户级服务安装 |
 
@@ -99,7 +99,7 @@ flowchart LR
 
 ### Agent 生命周期
 
-`RuntimeBuilder` 创建目录、读取 `config.json`、打开 `task_history.sqlite3` 和 `remote.sqlite3`，并注入当前平台的打印后端与 HTML renderer。`AgentRuntime::start()` 完成 WebSocket listener 和本地 IPC listener 的绑定，再启动队列与远程 worker，最后返回 `AgentHandle`。
+`RuntimeBuilder` 创建目录、读取 `config.json`、打开 `task_history.sqlite3` 和 `remote.sqlite3`，并注入当前平台的打印后端。`AgentRuntime::start()` 完成 WebSocket listener 和本地 IPC listener 的绑定，再启动队列与远程 worker，最后返回 `AgentHandle`。
 
 关闭时，`AgentHandle::shutdown()` 停止接收新连接，取消后台 worker，等待已有任务退出，并删除 Unix socket。headless 在所有组件成功启动后才发送 systemd `READY=1`，停止前发送 `STOPPING=1`。
 
@@ -152,8 +152,6 @@ Windows COM 转换会关闭宏自动化和外部链接交互，并只关闭通�
 raw 模式可以承载调用方已经生成好的 ESC/POS、TSPL、TSPL2、ZPL、EPL、PCL、PostScript 等设备指令。PrintBridge 只负责把 bytes 原样提交到系统打印队列，不解析这些指令，也不生成标签、小票或 RFID 指令。
 
 原始打印指令任务不支持 `file_url`、`paper`、`copies`。如果业务需要多份 raw 输出，应由业务系统生成多份 raw 指令或发送多个 job。
-
-HTML 模式支持 `html` 和 `raw-html`：前者由本机 Agent 下载 URL 页面并渲染，后者由本机 Agent 渲染调用方直接提供的 HTML 文本。两者都会先转换为临时 PDF，再进入普通 PDF 打印链路。
 
 ## 开发
 
@@ -258,7 +256,7 @@ print-bridge serve
 
 CLI 与 GUI 共用强类型 `CommandService`；GUI 在进程内执行命令，外部 CLI 通过本地 IPC 调用运行中的 Agent。`serve` 只存在于 Linux headless 产品。
 
-`doctor` 只检查本地配置、目录权限、Agent/IPC、端口、打印机、浏览器、Office 转换器、远程配置完整性以及 Headless systemd 环境；不会启动 Office、连接远程任务服务器、提交打印或修改配置。Office 检查拆分为 `office.docx`、`office.xlsx`、`office.pptx`，显示候选顺序和首个被动探测到的转换器；真正的 COM 激活、进程所有权和转换能力在任务运行时验证。有 FAIL 时退出码为 1，只有 WARN 时仍为 0。其他稳定退出码为：参数错误 2、Agent 未运行 3、权限错误 4、冲突 5。
+`doctor` 只检查本地配置、目录权限、Agent/IPC、端口、打印机、Office 转换器、远程配置完整性以及 Headless systemd 环境；不会启动 Office、连接远程任务服务器、提交打印或修改配置。Office 检查拆分为 `office.docx`、`office.xlsx`、`office.pptx`，显示候选顺序和首个被动探测到的转换器；真正的 COM 激活、进程所有权和转换能力在任务运行时验证。有 FAIL 时退出码为 1，只有 WARN 时仍为 0。其他稳定退出码为：参数错误 2、Agent 未运行 3、权限错误 4、冲突 5。
 
 ## Headless Linux 部署
 
@@ -445,62 +443,6 @@ Office 任务：
 ```
 
 Office 文件支持 `docx`、`xlsx` 和 `pptx`，本地服务会调用当前平台的本机 Office 软件转换为临时 PDF，再进入 PDF 打印链路。Windows 按格式使用 Microsoft Office → WPS Office → LibreOffice；macOS/Linux 使用 LibreOffice。Office 任务只支持 HTTP(S) `file_url`，不支持 data URL。所有转换器均不可用、转换失败或超过 120 秒时，任务进入 `failed`。
-
-HTML URL 任务：
-
-```json
-{
-  "type": "print",
-  "request_id": "REQ-HTML-001",
-  "job_id": "JOB-HTML-001",
-  "format": "html",
-  "file_url": "https://example.com/invoice/1",
-  "wait_ms": 1000,
-  "copies": 1,
-  "paper": {
-    "width_mm": 210,
-    "height_mm": 297
-  }
-}
-```
-
-内联 HTML 任务：
-
-```json
-{
-  "type": "print",
-  "request_id": "REQ-RAW-HTML-001",
-  "job_id": "JOB-RAW-HTML-001",
-  "format": "raw-html",
-  "html": "<main><h1>Invoice</h1></main>",
-  "wait_ms": 1000,
-  "copies": 1,
-  "paper": {
-    "width_mm": 210,
-    "height_mm": 297
-  }
-}
-```
-
-`html` 必须提供 HTTP(S) `file_url`，不接受内联 `html` 或 `data_base64`；`raw-html` 必须提供非空 `html`，不接受 `file_url` 或 `data_base64`。两种 HTML 任务的 `wait_ms` 可为 0 到 30000 毫秒，且支持 `copies` 和 `paper`。
-
-浏览器端 JSSDK 使用 `fileUrl`、`waitMs` 并只序列化协议字段；HTML 到 PDF 的下载、渲染和打印都由本机 Agent 完成。HTML 页面及其 CSS、图片、脚本等加载资源仅允许公开 HTTP/HTTPS 地址；`file:`、本机地址和私网地址均会被拒绝。
-
-### HTML 渲染前置条件与超时边界
-
-HTML 渲染不随 PrintBridge 打包浏览器。所有平台和运行模式都必须使用已安装的 Chromium 系浏览器；不提供原生 WebView fallback：
-
-| 平台 | 浏览器渲染器 |
-| --- | --- |
-| Windows | Edge → Chrome → Chromium |
-| macOS | Chrome → Chromium |
-| Linux | Chrome → Chromium |
-
-GUI 和 `print-bridge serve`（包括 systemd 托管的 headless 包）都遵循此要求；没有可用浏览器时，HTML 任务会返回 renderer-unavailable（`RendererUnavailable`）失败。
-
-代理会安全拦截没有 `Referer` 或 `Origin` 的被拒资源；但这类请求无法可靠关联到当前 HTML 页面，任务历史未必记录 `BlockedResource`，生成的 PDF 也可能缺少该资源。
-
-渲染使用总 deadline 的协作式取消：超时后不会开始后续浏览器阶段；已经开始的同步浏览器调用会在自身有界等待结束后返回并清理资源，不承诺跨进程的立即强制终止。
 
 raw 任务：
 

@@ -27,12 +27,12 @@ export interface DownloadUpdateResult {
   contentLength: number | null;
 }
 
-/** 检查配置的 Tauri 更新端点是否有可用更新。 */
+/** Checks whether the configured Tauri update endpoint has an update. */
 export async function checkForAppUpdate(): Promise<Update | null> {
   return check();
 }
 
-/** 把 Tauri 更新对象映射成 UI 需要的精简结构。 */
+/** Maps the Tauri update object to the smaller shape the UI needs. */
 export function toUpdateInfo(update: Update): UpdateInfo {
   return {
     version: update.version,
@@ -42,7 +42,7 @@ export function toUpdateInfo(update: Update): UpdateInfo {
   };
 }
 
-/** 下载并安装更新，同时向 UI 回报字节进度。 */
+/** Downloads and installs the update, reporting byte progress to the UI. */
 export async function downloadAndInstallAppUpdate(
   update: Update,
   onProgress: (progress: UpdateProgress) => void,
@@ -67,7 +67,7 @@ export async function downloadAndInstallAppUpdate(
   return { downloadedBytes, contentLength };
 }
 
-/** 更新安装完成后重启桌面应用。 */
+/** Restarts the desktop app after the update is installed. */
 export function relaunchApp(): Promise<void> {
   return relaunch();
 }

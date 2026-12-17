@@ -28,7 +28,6 @@ const DESCRIPTORS: Record<string, DoctorDescriptor> = {
   'agent.ipc': { key: 'agentIpc', group: 'core' },
   'service.port': { key: 'servicePort', group: 'core' },
   'printing.printers': { key: 'printers', group: 'printing' },
-  'browser.available': { key: 'browser', group: 'printing' },
   'office.docx': { key: 'docx', group: 'printing' },
   'office.xlsx': { key: 'xlsx', group: 'printing' },
   'office.pptx': { key: 'pptx', group: 'printing' },

@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// 验证 headless 系统用户运行打印和文档转换所需的外部程序。
+/// Checks the external programs the headless system user needs for printing and document conversion.
 pub fn preflight() -> Result<(), String> {
     for program in ["lp", "lpstat", "lpoptions"] {
         require_any(&[program], program, "install cups-client")?;
@@ -12,16 +12,6 @@ pub fn preflight() -> Result<(), String> {
         &["soffice", "libreoffice"],
         "LibreOffice",
         "install libreoffice",
-    )?;
-    require_any(
-        &[
-            "google-chrome",
-            "google-chrome-stable",
-            "chromium",
-            "chromium-browser",
-        ],
-        "Chrome/Chromium",
-        "install Google Chrome or Chromium system-wide",
     )?;
     Ok(())
 }
